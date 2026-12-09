@@ -23,7 +23,7 @@ flowchart TD
     QUANT --> JDG
     JDG --> FC[Calibrated 4-Week Forecast + EN/HI Explainer]
     FC --> PORT[Plain-Python Paper Portfolio & Stress Tests]
-    FC --> API[FastAPI + Streamlit Research Terminal]
+    FC --> API[FastAPI + React Research Terminal]
     LIVE[Live Judge Feed Input] --> SAF
 ```
 
@@ -80,9 +80,9 @@ Live freshness rules: on `/analyze/{ticker}` or `/rerun/{ticker}`, prices older 
 4. **Paper Portfolio (`portfolio/engine.py`)**:
    - Constraints: max `20%` per stock, max `40%` per sector, `>=10%` cash buffer, `12%` max-drawdown exposure-halving rule.
    - Real-price walk-forward backtest: **Sharpe = 0.043**, **Max Drawdown = -20.19%**, **Cash Buffer = 44.51%**.
-   - Stress tests (`outputs/stress_report.md`): Market `-10%` -> **-4.94%**, Worst Sector (`Energy`) `-15%` -> **-5.90%**, Historical Worst 20-day Replay (`2026-02-26` to `2026-03-30`) -> Portfolio **-1.29%** vs Nifty 50 **-12.41%**.
-5. **Explainability & UX (`app/streamlit_app.py`)**:
-   - Plain, table-first research terminal (no emojis, gradients, or marketing copy) with inline source links, exact quotes, live feed injection + step trace, and an **English / Hindi** plain-language toggle.
+   - Stress tests (`outputs/stress_report.md`): Market `-10%` -> **-8.34%**, Worst Sector (`Energy`) `-15%` -> **-5.61%**, Historical Drawdown Replay (`2026-02-26` to `2026-03-30`) -> Portfolio **-7.58%** vs Nifty 50 **-12.41%**.
+5. **Explainability & UX (`frontend/`)**:
+   - React research terminal with overview, company analysis, portfolio, quarantine, and system status pages. It includes source links, claim quotes, live feed controls, analysis traces, and an **English / Hindi** summary toggle.
 
 ---
 
@@ -96,6 +96,7 @@ Live freshness rules: on `/analyze/{ticker}` or `/rerun/{ticker}`, prices older 
 2. **Install dependencies**:
    ```bash
    pip install -r requirements.txt
+   cd frontend && npm ci && cd ..
    ```
 3. **Build or refresh real data**:
    ```bash
