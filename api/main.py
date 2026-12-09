@@ -7,14 +7,17 @@ import json
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from agents.debate import analyze_ticker
-from core.config import BACKGROUND_REFRESH_MINUTES, RISK_DISCLOSURE, TICKERS, UNIVERSE
+from core.config import BACKGROUND_REFRESH_MINUTES, BENCHMARK_TICKER, RISK_DISCLOSURE, ROOT_DIR, TICKERS, UNIVERSE
 from core.db import get_conn, init_db, upsert_document, utc_now_iso
 from core.retrieval import index_documents
 from data.refresh import ensure_fresh_data, get_snapshot_info, refresh_all, restore_snapshot_if_needed
 from portfolio.engine import build_paper_portfolio, export_portfolio_outputs
+from quant.model import load_price_panel, run_walk_forward_backtest
 from safety.pipeline import evaluate_single_document, run_safety_pipeline
 
 
@@ -66,6 +69,14 @@ app = FastAPI(
     title="Promptwaves NSE Research Desk API",
     version="1.0.0",
     lifespan=lifespan,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
 
@@ -224,3 +235,129 @@ def rerun(ticker: str, body: RerunRequest | None = None) -> dict:
         "what_changed_and_why": why,
         "forecast": new_res,
     }
+
+
+@app.get("/overview")
+def overview() -> dict:
+    restore_snapshot_if_needed()
+    with get_conn() as conn:
+        price_rows = {
+            r["ticker"]: dict(r)
+            for r in conn.execute(
+                """
+                SELECT p.ticker, p.date, p.close, p.fetched_at
+                FROM prices p
+                INNER JOIN (
+                    SELECT ticker, MAX(date) AS max_d FROM prices GROUP BY ticker
+                ) m ON p.ticker = m.ticker AND p.date = m.max_d
+                """
+            ).fetchall()
+        }
+        doc_counts = {
+            r["ticker"]: r["c"]
+            for r in conn.execute(
+                "SELECT ticker, COUNT(*) AS c FROM documents WHERE safety_status != 'quarantined' GROUP BY ticker"
+            ).fetchall()
+        }
+        forecasts = {}
+        for t in TICKERS:
+            row = conn.execute(
+                "SELECT result_json FROM forecasts WHERE ticker = ? ORDER BY id DESC LIMIT 1",
+                (t,),
+            ).fetchone()
+            if row:
+                forecasts[t] = json.loads(row["result_json"])
+
+    rows = []
+    for t in TICKERS:
+        meta = UNIVERSE[t]
+        fc = forecasts.get(t)
+        pr = price_rows.get(t, {})
+        rows.append(
+            {
+                "ticker": t,
+                "name": meta["name"],
+                "sector": meta["sector"],
+                "close": round(pr["close"], 2) if pr.get("close") else None,
+                "price_date": pr.get("date"),
+                "price_fetched_at": pr.get("fetched_at"),
+                "direction": fc["direction"] if fc else None,
+                "probability": fc["probability"] if fc else None,
+                "base_probability": fc["base_probability"] if fc else None,
+                "adjustment": fc["adjustment"] if fc else None,
+                "citation_pass_rate": fc["debate"]["overall_citation_pass_rate"] if fc else None,
+                "as_of": fc["as_of"] if fc else None,
+                "verified_docs": doc_counts.get(t, 0),
+            }
+        )
+
+    bt = run_walk_forward_backtest()
+    return {"companies": rows, "backtest": bt, "disclosure": RISK_DISCLOSURE}
+
+
+@app.get("/forecasts/{ticker}")
+def get_saved_forecast(ticker: str) -> dict:
+    if ticker not in UNIVERSE:
+        raise HTTPException(status_code=404, detail=f"Unknown ticker: {ticker}")
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT result_json FROM forecasts WHERE ticker = ? ORDER BY id DESC LIMIT 1",
+            (ticker,),
+        ).fetchone()
+    if not row:
+        return {"found": False, "ticker": ticker, "forecast": None}
+    return {"found": True, "ticker": ticker, "forecast": json.loads(row["result_json"])}
+
+
+@app.get("/prices/{ticker}")
+def get_prices(ticker: str) -> dict:
+    if ticker not in UNIVERSE:
+        raise HTTPException(status_code=404, detail=f"Unknown ticker: {ticker}")
+    panel = load_price_panel([ticker])
+    if panel.empty:
+        return {"ticker": ticker, "series": []}
+    piv = panel.pivot_table(index="date", columns="ticker", values="close").dropna()
+    if ticker not in piv.columns or BENCHMARK_TICKER not in piv.columns or piv.empty:
+        return {"ticker": ticker, "series": []}
+    s0 = float(piv[ticker].iloc[0])
+    b0 = float(piv[BENCHMARK_TICKER].iloc[0])
+    series = []
+    for dt, row in piv.iterrows():
+        s_val = float(row[ticker])
+        b_val = float(row[BENCHMARK_TICKER])
+        series.append(
+            {
+                "date": dt.strftime("%Y-%m-%d"),
+                "stock_close": round(s_val, 2),
+                "nifty_close": round(b_val, 2),
+                "stock_rebased": round((s_val / s0) * 100.0, 2),
+                "nifty_rebased": round((b_val / b0) * 100.0, 2),
+            }
+        )
+    return {"ticker": ticker, "series": series}
+
+
+@app.get("/quarantine")
+def get_quarantine() -> dict:
+    with get_conn() as conn:
+        rows = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT id, doc_id, ticker, source, source_type, title, layer, reason, quarantined_at "
+                "FROM quarantine ORDER BY id DESC LIMIT 200"
+            ).fetchall()
+        ]
+    return {"items": rows, "count": len(rows)}
+
+
+@app.post("/refresh")
+def trigger_refresh() -> dict:
+    refresh_all()
+    safety_summary = run_safety_pipeline(use_llm=True, limit=50)
+    indexed = index_documents()
+    return {"status": "ok", "safety": safety_summary, "indexed_chunks": indexed}
+
+
+_DIST_DIR = ROOT_DIR / "frontend" / "dist"
+if _DIST_DIR.exists():
+    app.mount("/", StaticFiles(directory=str(_DIST_DIR), html=True), name="frontend")

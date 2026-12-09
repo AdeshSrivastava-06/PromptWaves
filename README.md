@@ -106,10 +106,14 @@ Live freshness rules: on `/analyze/{ticker}` or `/rerun/{ticker}`, prices older 
    ```bash
    python -m scripts.demo
    ```
-5. **Run API & UI**:
+5. **Run API & React UI**:
    ```bash
+   # Production / single-server mode (serves React dist + FastAPI on port 8000):
+   cd frontend && npm run build && cd ..
    uvicorn api.main:app --host 0.0.0.0 --port 8000
-   streamlit run app/streamlit_app.py
+
+   # Or run Vite dev server (port 5173) alongside FastAPI (port 8000):
+   cd frontend && npm run dev
    ```
 6. **Run tests**:
    ```bash
