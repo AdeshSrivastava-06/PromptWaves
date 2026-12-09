@@ -41,6 +41,18 @@ export default function CompanyPage({ selectedTicker, onChangeTicker }) {
   const [submittingFeed, setSubmittingFeed] = useState(false);
   const [rerunTrace, setRerunTrace] = useState(null);
   const [feedPromptTicker, setFeedPromptTicker] = useState(false);
+  const [isSpeaking, setIsSpeaking] = useState(false);
+
+  const stopSpeech = () => {
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
+    setIsSpeaking(false);
+  };
+
+  useEffect(() => {
+    return () => stopSpeech();
+  }, [selectedTicker]);
 
   const loadCompany = async (ticker) => {
     setLoading(true);
@@ -117,6 +129,54 @@ export default function CompanyPage({ selectedTicker, onChangeTicker }) {
     } finally {
       setSubmittingFeed(false);
     }
+  };
+
+  const handleToggleVoice = () => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+      setError("Voice readout is not supported in this browser.");
+      return;
+    }
+    if (isSpeaking) {
+      stopSpeech();
+      return;
+    }
+    if (!forecast) return;
+
+    window.speechSynthesis.cancel();
+    const probPct = (forecast.probability * 100).toFixed(1);
+    const script =
+      lang === "hi"
+        ? `${meta.name}. अगले 4 हफ्तों का अनुमान: ${probPct} प्रतिशत संभावना। ${
+            forecast.plain_hindi_summary || ""
+          } यह केवल शैक्षिक शोध है, निवेश सलाह नहीं।`
+        : [
+            `${meta.name}. 4-week outlook: ${forecast.direction}, with ${probPct} percent probability.`,
+            `Plain language summary: ${forecast.plain_english_summary || ""}`,
+            `Judge thesis: ${forecast.thesis || ""}`,
+            forecast.risks?.length ? `Key risks: ${forecast.risks.join(". ")}.` : "",
+            forecast.what_would_change_view?.length
+              ? `What would change this view: ${forecast.what_would_change_view.join(". ")}.`
+              : "",
+            "Educational research only, not investment advice.",
+          ]
+            .filter(Boolean)
+            .join(" ");
+
+    const utter = new SpeechSynthesisUtterance(script);
+    utter.lang = lang === "hi" ? "hi-IN" : "en-IN";
+    utter.rate = 0.96;
+    utter.pitch = 1.0;
+
+    const voices = window.speechSynthesis.getVoices();
+    const preferred =
+      voices.find((v) => v.lang.toLowerCase() === utter.lang.toLowerCase()) ||
+      voices.find((v) => v.lang.toLowerCase().startsWith(lang === "hi" ? "hi" : "en"));
+    if (preferred) utter.voice = preferred;
+
+    utter.onend = () => setIsSpeaking(false);
+    utter.onerror = () => setIsSpeaking(false);
+    setIsSpeaking(true);
+    window.speechSynthesis.speak(utter);
   };
 
   const meta = TICKERS.find((t) => t.ticker === selectedTicker) || TICKERS[0];
@@ -222,18 +282,54 @@ export default function CompanyPage({ selectedTicker, onChangeTicker }) {
           <div className="panel">
             <div className="panel-header">
               <h2 className="panel-title">Plain-Language Summary (First-Time Investor)</h2>
-              <div style={{ display: "flex", gap: 4 }}>
+              <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  className={`btn ${isSpeaking ? "btn-brown" : "btn-secondary"}`}
+                  style={{ padding: "4px 10px", fontSize: 12 }}
+                  onClick={handleToggleVoice}
+                  title="Listen to Judge summary and thesis"
+                >
+                  <svg
+                    width="13"
+                    height="13"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                    {isSpeaking ? (
+                      <line x1="23" y1="9" x2="17" y2="15" />
+                    ) : (
+                      <>
+                        <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                        <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+                      </>
+                    )}
+                  </svg>
+                  {isSpeaking ? "Stop Voice" : "Listen to Judge Brief"}
+                </button>
                 <button
                   className={`btn ${lang === "en" ? "btn-brown" : "btn-secondary"}`}
                   style={{ padding: "4px 10px", fontSize: 12 }}
-                  onClick={() => setLang("en")}
+                  onClick={() => {
+                    stopSpeech();
+                    setLang("en");
+                  }}
                 >
                   English
                 </button>
                 <button
                   className={`btn ${lang === "hi" ? "btn-brown" : "btn-secondary"}`}
                   style={{ padding: "4px 10px", fontSize: 12 }}
-                  onClick={() => setLang("hi")}
+                  onClick={() => {
+                    stopSpeech();
+                    setLang("hi");
+                  }}
                 >
                   Hindi
                 </button>
