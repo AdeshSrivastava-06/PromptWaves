@@ -1,0 +1,13 @@
+ticker,direction,probability,horizon,as_of,key_cited_claims
+HDFCBANK.NS,Underperform Nifty 50,0.4863,4 weeks,2026-12-09T14:34:50Z,Quant baseline only
+ICICIBANK.NS,Underperform Nifty 50,0.4877,4 weeks,2026-12-09T14:34:52Z,Quant baseline only
+SBIN.NS,Underperform Nifty 50,0.4992,4 weeks,2026-12-09T14:34:54Z,Quant baseline only
+TCS.NS,Underperform Nifty 50,0.4821,4 weeks,2026-12-09T14:34:57Z,Quant baseline only
+INFY.NS,Underperform Nifty 50,0.4829,4 weeks,2026-12-09T14:34:59Z,Quant baseline only
+RELIANCE.NS,Outperform Nifty 50,0.5072,4 weeks,2026-12-09T14:35:01Z,Quant baseline only
+ONGC.NS,Outperform Nifty 50,0.517,4 weeks,2026-12-09T14:35:03Z,Quant baseline only
+HINDUNILVR.NS,Underperform Nifty 50,0.4925,4 weeks,2026-12-09T14:35:05Z,Quant baseline only
+ITC.NS,Underperform Nifty 50,0.4987,4 weeks,2026-12-09T14:35:07Z,Quant baseline only
+MARUTI.NS,Outperform Nifty 50,0.5012,4 weeks,2026-12-09T14:35:12Z,Quant baseline only
+M&M.NS,Outperform Nifty 50,0.5012,4 weeks,2026-12-09T14:35:14Z,Quant baseline only
+SUNPHARMA.NS,Outperform Nifty 50,0.5071,4 weeks,2026-12-09T14:35:16Z,Quant baseline only

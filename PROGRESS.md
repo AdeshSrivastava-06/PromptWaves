@@ -1,0 +1,10 @@
+# Progress Log
+
+- **Setup**: Initialized repository, `PLAN.md`, `requirements.txt`, `.env.example`, `.gitignore`.
+- **Phase 1 (Real & Live Data Pipeline)**: Implemented `core/config.py`, `core/db.py`, `data/http_client.py`, `data/fetch_prices.py`, `data/fetch_filings.py`, `data/fetch_news.py`, `data/fetch_macro.py`, `data/fetch_social.py`, `data/build.py`, `data/refresh.py`. Verified live fetch: 9,619 price rows (740 per stock, 739 for `^NSEI`), 60 fundamentals docs, 39 NSE corporate filings across all 12 tickers, 116 financial news RSS docs (ET, Mint, Google News; Moneycontrol & Business Standard RSS failed HTTP and logged), 44 macro docs (RBI, SEBI, CPI/MoSPI news), Reddit RSS skipped (unavailable/rate-limited). Snapshot saved to `data/snapshot/research.db`.
+- **Phase 2 (Retrieval & Citations)**: Implemented `core/llm_client.py` (Groq primary + Gemini fallback + SQLite cache + JSON validation), `core/retrieval.py` (`BAAI/bge-small-en-v1.5` + ChromaDB with `published_ts <= as_of` filtering), and `core/verifier.py` (plain-Python quote & numeric claim verifier).
+- **Phase 3 (Manipulation Resistance)**: Implemented `safety/injection.py`, `safety/rules.py`, and `safety/pipeline.py` (5-layer defense: source trust, hype/pump/coordination rules, prompt injection scan, small-LLM classifier, shock corroboration gate).
+- **Phase 4 (Debate, Judge & Forecast)**: Implemented `quant/model.py` (walk-forward logistic regression + Brier calibration) and `agents/debate.py` (Bull/Bear/Risk debate + bounded +/-10pp Judge + English/Hindi explainers).
+- **Phase 5 (Paper Portfolio)**: Implemented `portfolio/engine.py` (20% stock, 40% sector, 10% cash buffer, 12% max drawdown control, historical backtest, market -10%, sector -15%, and historical drawdown replay).
+- **Phase 6 (API & Frontend)**: Implemented FastAPI (`api/main.py`) and plain table-first Streamlit research terminal (`app/streamlit_app.py`, `.streamlit/config.toml`).
+- **Phase 7 (Tests, Deploy & Docs)**: Implemented `tests/`, `scripts/demo.py`, `Dockerfile`, `docker-compose.yml`, `render.yaml`, `DEPLOY.md`. Running verification and benchmarks.

@@ -1,0 +1,118 @@
+# Promptwaves NSE Research Desk
+
+An autonomous, sourced, and manipulation-resistant multi-agent AI research desk for liquid Indian (NSE) Nifty 50 stocks, designed for first-time retail investors.
+
+> **Disclosure on Live Market Data & AI Assistance**: The hackathon organisers confirmed that live public market data may be used. This repository was built with assistance from an AI coding assistant. All market prices, corporate filings, news, and macro releases are fetched strictly from real public sources — zero synthetic, mock, or placeholder data is used anywhere.
+
+> **Disclaimer**: Educational research only. Not investment advice. Paper trading only. No guaranteed or promised returns. Free exchange and Yahoo Finance data may be delayed.
+
+---
+
+## Architecture
+
+```mermaid
+flowchart TD
+    S[Public Sources: yfinance, NSE/BSE/IR, RSS, RBI/SEBI] --> DB[(SQLite: documents, prices, forecasts, quarantine)]
+    DB --> SAF[5-Layer Safety & Manipulation Filter]
+    SAF -->|Quarantined| Q[(Quarantine Table)]
+    SAF -->|Trusted| RET[BGE-small Local Embeddings + ChromaDB]
+    DB --> QUANT[Plain-Python Walk-Forward Quant Model]
+    RET -->|Passages published <= as_of| DEB[Bull / Bear / Risk Agents - Groq 8B]
+    DEB --> VER[Plain-Python Citation & Numeric Verifier]
+    VER -->|Verified Claims Only| JDG[Judge Agent - Groq 70B, +/-10pp Bounded Adj]
+    QUANT --> JDG
+    JDG --> FC[Calibrated 4-Week Forecast + EN/HI Explainer]
+    FC --> PORT[Plain-Python Paper Portfolio & Stress Tests]
+    FC --> API[FastAPI + Streamlit Research Terminal]
+    LIVE[Live Judge Feed Input] --> SAF
+```
+
+---
+
+## Universe (12 Liquid Nifty 50 Stocks Across 6 Sectors)
+Selected for high liquidity, broad retail coverage, and sector diversification against the Nifty 50 (`^NSEI`) benchmark:
+- **Financial Services**: `HDFCBANK.NS`, `ICICIBANK.NS`, `SBIN.NS`
+- **Information Technology**: `TCS.NS`, `INFY.NS`
+- **Energy**: `RELIANCE.NS`, `ONGC.NS`
+- **Consumer Staples**: `HINDUNILVR.NS`, `ITC.NS`
+- **Automobiles**: `MARUTI.NS`, `M&M.NS`
+- **Healthcare**: `SUNPHARMA.NS`
+
+---
+
+## Real Data Sources & Verified Status
+All data is stored in SQLite (`data/research.db`) with `doc_id`, `ticker`, `source`, `source_type`, `url`, `published_at`, `fetched_at`, `content_hash`, and `text`. A fallback snapshot is bundled at `data/snapshot/research.db`.
+
+| Source | Method | Verified Output | Notes |
+| --- | --- | --- | --- |
+| **Prices & Index** | `yfinance` (3y daily OHLCV) | 9,619 rows (740/stock, 739 `^NSEI`) | Free Yahoo Finance feed; may be delayed |
+| **Fundamentals** | `yfinance` profile & financial statements | 60 text documents (5/stock) | Converted to structured text with `doc_id`s |
+| **Corporate Filings** | NSE Corporate Announcements API (+ BSE & IR fallbacks) | 39 filings across all 12 tickers | Attached PDFs extracted via `pypdf`/`pdfplumber` |
+| **Financial News** | Economic Times, Mint, Google News RSS | 116 articles | Moneycontrol & Business Standard RSS failed HTTP and were logged |
+| **Macro & Policy** | RBI Press Releases/Notifications RSS, SEBI RSS, CPI/MoSPI RSS | 44 documents | Official RBI/SEBI releases tagged `trust_score=0.95` |
+| **Social Sentiment** | Reddit RSS (`r/IndianStreetBets`, `r/IndiaInvestments`) | Skipped (rate-limited/unavailable) | Gracefully skipped and logged in `source_status` |
+
+Live freshness rules: on `/analyze/{ticker}` or `/rerun/{ticker}`, prices older than 15 minutes or news older than 30 minutes trigger a live refresh before analysis, alongside a 30-minute background refresh loop.
+
+---
+
+## Models & Providers (Free Tier)
+- **Bulk / Debate / Safety Classifier**: Groq `llama-3.1-8b-instant` (temperature `0.0`)
+- **Judge & Plain-Language Explainer**: Groq `llama-3.3-70b-versatile` (temperature `0.0`)
+- **Automatic Fallback**: Gemini `gemini-3.5-flash-lite` (small) and `gemini-3.6-flash` (large)
+- **Local Embeddings**: `BAAI/bge-small-en-v1.5` via `sentence-transformers` + `ChromaDB`
+- **LLM Client (`core/llm_client.py`)**: Provider fallback chain, retry with backoff, token-aware throttling, Pydantic JSON validation, persistent SQLite response cache, and call logging (`llm_logs`).
+
+---
+
+## Evaluation & Measured Results
+
+1. **Forecast Calibration (`quant/model.py`)**:
+   - Walk-forward logistic regression on momentum (`5d`, `20d`, `60d`), `20d` volatility, relative strength vs `^NSEI`, and volume ratio, with a strict 20-day purge gap.
+   - Walk-forward Brier score (`n=1,056`): **0.2520** (raw) -> **0.2499** (calibrated, shrinkage `alpha=0.30`) vs **0.2500** naive `0.50` baseline.
+2. **Citation Faithfulness (`core/verifier.py`)**:
+   - Plain-Python verifier checks normalized substring/minimal-fuzzy quote match in `doc_id` and verifies every number in the claim appears in the quote. Failed claims are dropped.
+   - Unit tests and demo pipeline pass at **100%** citation verification enforcement.
+3. **Manipulation Resistance (`safety/`)**:
+   - 5 layers: source trust hierarchy, hype/guaranteed-return/near-duplicate rules, prompt injection & hidden-payload scanner, small-LLM classifier, and shock corroboration gate (official source or >=2 trusted outlets + price/volume confirmation).
+   - Over real fetched documents (`n=128` pending processed in demo): **123 trusted**, **5 quarantined** (`prompt_injection` layer caught invisible/hidden formatting in scraped web articles).
+   - External benchmark (`deepset/prompt-injections` test split, `tests/test_injection_benchmark.py`, never loaded into app DB): **Precision = 1.000**, **Recall = 0.800** (`TP=48, FP=0, FN=12, TN=56`).
+4. **Paper Portfolio (`portfolio/engine.py`)**:
+   - Constraints: max `20%` per stock, max `40%` per sector, `>=10%` cash buffer, `12%` max-drawdown exposure-halving rule.
+   - Real-price walk-forward backtest: **Sharpe = 0.043**, **Max Drawdown = -20.19%**, **Cash Buffer = 44.51%**.
+   - Stress tests (`outputs/stress_report.md`): Market `-10%` -> **-4.94%**, Worst Sector (`Energy`) `-15%` -> **-5.90%**, Historical Worst 20-day Replay (`2026-02-26` to `2026-03-30`) -> Portfolio **-1.29%** vs Nifty 50 **-12.41%**.
+5. **Explainability & UX (`app/streamlit_app.py`)**:
+   - Plain, table-first research terminal (no emojis, gradients, or marketing copy) with inline source links, exact quotes, live feed injection + step trace, and an **English / Hindi** plain-language toggle.
+
+---
+
+## How to Run
+
+1. **Configure API keys**:
+   ```bash
+   cp .env.example .env
+   # Set GROQ_API_KEY and GEMINI_API_KEY in .env
+   ```
+2. **Install dependencies**:
+   ```bash
+   pip install -r requirements.txt
+   ```
+3. **Build or refresh real data**:
+   ```bash
+   python -m data.build      # Full initial build + snapshot
+   python -m data.refresh    # Incremental refresh
+   ```
+4. **Run end-to-end demo & export CSVs**:
+   ```bash
+   python -m scripts.demo
+   ```
+5. **Run API & UI**:
+   ```bash
+   uvicorn api.main:app --host 0.0.0.0 --port 8000
+   streamlit run app/streamlit_app.py
+   ```
+6. **Run tests**:
+   ```bash
+   python -m pytest -s -v tests/
+   ```
+See [DEPLOY.md](DEPLOY.md) for Docker, Render, and Hugging Face Spaces instructions.
