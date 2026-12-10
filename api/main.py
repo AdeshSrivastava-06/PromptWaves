@@ -1,4 +1,4 @@
-"""FastAPI backend for Promptwaves NSE Research Desk."""
+"""FastAPI backend for SignalDesk."""
 
 from __future__ import annotations
 
@@ -83,7 +83,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="Promptwaves NSE Research Desk API",
+    title="SignalDesk API",
     version="1.0.0",
     lifespan=lifespan,
 )
