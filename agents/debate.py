@@ -113,6 +113,123 @@ def _run_judge_agent(
     return call_llm(prompt, system=system, tier="large", response_model=JudgeOutput)
 
 
+def _load_passage_docs(passages: list[dict]) -> tuple[dict[str, str], dict[str, dict]]:
+    doc_lookup: dict[str, str] = {}
+    passage_meta: dict[str, dict] = {}
+    with get_conn() as conn:
+        for p in passages:
+            did = p["doc_id"]
+            passage_meta[did] = p
+            if did not in doc_lookup:
+                row = conn.execute(
+                    "SELECT text FROM documents WHERE doc_id = ? AND safety_status != 'quarantined'",
+                    (did,),
+                ).fetchone()
+                if row:
+                    doc_lookup[did] = row["text"]
+    return doc_lookup, passage_meta
+
+
+def _run_debate_round(
+    ticker: str,
+    passages: list[dict],
+    doc_lookup: dict[str, str],
+    passage_meta: dict[str, dict],
+    has_keys: bool,
+) -> tuple[dict[str, list[dict]], dict[str, str], dict[str, dict], dict[str, str], float]:
+    passages_text = _format_passages(passages)
+    verified_by_role: dict[str, list[dict]] = {"Bull": [], "Bear": [], "Risk": []}
+    stance_by_role: dict[str, str] = {}
+    agent_citation_stats: dict[str, dict] = {}
+    failed_agents: dict[str, str] = {}
+    total_claims = 0
+    total_passed = 0
+
+    if not (has_keys and passages):
+        reason = "No LLM API keys configured" if not has_keys else "No verified passages found in sources"
+        for role in ("Bull", "Bear", "Risk"):
+            stance_by_role[role] = reason
+            agent_citation_stats[role] = {"total": 0, "passed": 0, "pass_rate": 1.0, "dropped": 0}
+        return verified_by_role, stance_by_role, agent_citation_stats, failed_agents, 1.0
+
+    for role in ("Bull", "Bear", "Risk"):
+        try:
+            out = _run_debate_agent(role, ticker, passages_text)
+            stance_by_role[role] = out.stance_summary
+            v_res = verify_claims(out.claims, doc_lookup=doc_lookup)
+            verified_by_role[role] = [
+                {
+                    **c,
+                    "source": passage_meta.get(c["doc_id"], {}).get("source", ""),
+                    "url": passage_meta.get(c["doc_id"], {}).get("url", ""),
+                    "published_at": passage_meta.get(c["doc_id"], {}).get("published_at", ""),
+                }
+                for c in v_res["verified"]
+            ]
+            agent_citation_stats[role] = {
+                "total": v_res["total"],
+                "passed": v_res["passed"],
+                "pass_rate": v_res["pass_rate"],
+                "dropped": len(v_res["dropped"]),
+            }
+            total_claims += v_res["total"]
+            total_passed += v_res["passed"]
+        except (RuntimeError, ValueError, OSError) as exc:
+            stance_by_role[role] = f"{role} agent unavailable: {exc}"
+            agent_citation_stats[role] = {"total": 0, "passed": 0, "pass_rate": 1.0, "dropped": 0}
+            failed_agents[role] = str(exc)
+
+    pass_rate = round(total_passed / total_claims, 4) if total_claims > 0 else 1.0
+    return verified_by_role, stance_by_role, agent_citation_stats, failed_agents, pass_rate
+
+
+def _synthesize_judge(
+    ticker: str,
+    name: str,
+    base_prob: float,
+    features: dict,
+    verified_by_role: dict[str, list[dict]],
+    stance_by_role: dict[str, str],
+    has_keys: bool,
+    has_verified: bool,
+) -> tuple[float, str, list[str], list[str], str, str]:
+    if has_keys and has_verified:
+        try:
+            judge = _run_judge_agent(ticker, base_prob, features, verified_by_role, stance_by_role)
+            adj = max(-0.10, min(0.10, float(judge.adjustment)))
+            return (
+                adj,
+                judge.thesis,
+                judge.risks,
+                judge.what_would_change_view,
+                judge.plain_english_summary,
+                judge.plain_hindi_summary,
+            )
+        except (RuntimeError, ValueError, OSError) as exc:
+            return (
+                0.0,
+                f"Quant-only fallback (judge error: {exc}).",
+                ["LLM judge unavailable; forecast relies solely on quantitative price/volume model."],
+                ["Availability of verified filings or news."],
+                f"This forecast is based only on past price and volume trends for {name}.",
+                f"{name} के लिए यह अनुमान केवल पिछले मूल्य और वॉल्यूम के रुझान पर आधारित है।",
+            )
+    return (
+        0.0,
+        "Quant-only baseline forecast (no verified qualitative claims available or API keys not set).",
+        ["Market volatility and unmodeled company-specific events."],
+        ["New verified quarterly results, RBI policy shifts, or price trend reversal."],
+        (
+            f"Based on recent price momentum and volatility, {name} has a {base_prob*100:.0f}% estimated "
+            "chance of beating the Nifty 50 index over the next 4 weeks. This is educational paper research, not advice."
+        ),
+        (
+            f"हाल के मूल्य और उतार-चढ़ाव के आधार पर, {name} के अगले 4 हफ्तों में निफ्टी 50 से बेहतर प्रदर्शन करने की "
+            f"अनुमानित संभावना {base_prob*100:.0f}% है। यह केवल शैक्षिक शोध है, निवेश सलाह नहीं।"
+        ),
+    )
+
+
 def analyze_ticker(ticker: str, *, as_of: str | None = None, save: bool = True) -> dict:
     """Run quant base model + retrieval + 3-agent debate + citation verification + judge."""
     as_of_ts = as_of or utc_now_iso()
@@ -127,103 +244,22 @@ def analyze_ticker(ticker: str, *, as_of: str | None = None, save: bool = True) 
         top_k=9,
         include_macro=True,
     )
-
-    doc_lookup: dict[str, str] = {}
-    passage_meta: dict[str, dict] = {}
-    with get_conn() as conn:
-        for p in passages:
-            did = p["doc_id"]
-            passage_meta[did] = p
-            if did not in doc_lookup:
-                row = conn.execute(
-                    "SELECT text FROM documents WHERE doc_id = ? AND safety_status != 'quarantined'",
-                    (did,),
-                ).fetchone()
-                if row:
-                    doc_lookup[did] = row["text"]
-
-    passages_text = _format_passages(passages)
+    doc_lookup, passage_meta = _load_passage_docs(passages)
     has_keys = bool(GROQ_API_KEY or GEMINI_API_KEY)
-
-    verified_by_role: dict[str, list[dict]] = {"Bull": [], "Bear": [], "Risk": []}
-    stance_by_role: dict[str, str] = {}
-    agent_citation_stats: dict[str, dict] = {}
-    failed_agents: dict[str, str] = {}
-    total_claims = 0
-    total_passed = 0
-
-    if has_keys and passages:
-        for role in ("Bull", "Bear", "Risk"):
-            try:
-                out = _run_debate_agent(role, ticker, passages_text)
-                stance_by_role[role] = out.stance_summary
-                v_res = verify_claims(out.claims, doc_lookup=doc_lookup)
-                enriched = []
-                for c in v_res["verified"]:
-                    meta = passage_meta.get(c["doc_id"], {})
-                    enriched.append(
-                        {
-                            **c,
-                            "source": meta.get("source", ""),
-                            "url": meta.get("url", ""),
-                            "published_at": meta.get("published_at", ""),
-                        }
-                    )
-                verified_by_role[role] = enriched
-                agent_citation_stats[role] = {
-                    "total": v_res["total"],
-                    "passed": v_res["passed"],
-                    "pass_rate": v_res["pass_rate"],
-                    "dropped": len(v_res["dropped"]),
-                }
-                total_claims += v_res["total"]
-                total_passed += v_res["passed"]
-            except (RuntimeError, ValueError, OSError) as exc:
-                stance_by_role[role] = f"{role} agent unavailable: {exc}"
-                agent_citation_stats[role] = {"total": 0, "passed": 0, "pass_rate": 1.0, "dropped": 0}
-                failed_agents[role] = str(exc)
-    else:
-        reason = "No LLM API keys configured" if not has_keys else "No verified passages found in sources"
-        for role in ("Bull", "Bear", "Risk"):
-            stance_by_role[role] = reason
-            agent_citation_stats[role] = {"total": 0, "passed": 0, "pass_rate": 1.0, "dropped": 0}
-
+    verified_by_role, stance_by_role, agent_citation_stats, failed_agents, overall_pass_rate = _run_debate_round(
+        ticker, passages, doc_lookup, passage_meta, has_keys
+    )
     all_verified = verified_by_role["Bull"] + verified_by_role["Bear"] + verified_by_role["Risk"]
-    overall_pass_rate = round(total_passed / total_claims, 4) if total_claims > 0 else 1.0
-
-    if has_keys and all_verified:
-        try:
-            judge = _run_judge_agent(
-                ticker, base_prob, quant_res.get("features", {}), verified_by_role, stance_by_role
-            )
-            adj = max(-0.10, min(0.10, float(judge.adjustment)))
-            thesis = judge.thesis
-            risks = judge.risks
-            change_view = judge.what_would_change_view
-            plain_en = judge.plain_english_summary
-            plain_hi = judge.plain_hindi_summary
-        except (RuntimeError, ValueError, OSError) as exc:
-            adj = 0.0
-            thesis = f"Quant-only fallback (judge error: {exc})."
-            risks = ["LLM judge unavailable; forecast relies solely on quantitative price/volume model."]
-            change_view = ["Availability of verified filings or news."]
-            plain_en = f"This forecast is based only on past price and volume trends for {name}."
-            plain_hi = f"{name} के लिए यह अनुमान केवल पिछले मूल्य और वॉल्यूम के रुझान पर आधारित है।"
-    else:
-        adj = 0.0
-        thesis = (
-            "Quant-only baseline forecast (no verified qualitative claims available or API keys not set)."
-        )
-        risks = ["Market volatility and unmodeled company-specific events."]
-        change_view = ["New verified quarterly results, RBI policy shifts, or price trend reversal."]
-        plain_en = (
-            f"Based on recent price momentum and volatility, {name} has a {base_prob*100:.0f}% estimated "
-            "chance of beating the Nifty 50 index over the next 4 weeks. This is educational paper research, not advice."
-        )
-        plain_hi = (
-            f"हाल के मूल्य और उतार-चढ़ाव के आधार पर, {name} के अगले 4 हफ्तों में निफ्टी 50 से बेहतर प्रदर्शन करने की "
-            f"अनुमानित संभावना {base_prob*100:.0f}% है। यह केवल शैक्षिक शोध है, निवेश सलाह नहीं।"
-        )
+    adj, thesis, risks, change_view, plain_en, plain_hi = _synthesize_judge(
+        ticker,
+        name,
+        base_prob,
+        quant_res.get("features", {}),
+        verified_by_role,
+        stance_by_role,
+        has_keys,
+        bool(all_verified),
+    )
 
     final_prob = round(max(0.05, min(0.95, base_prob + adj)), 4)
     direction = "Outperform Nifty 50" if final_prob >= 0.50 else "Underperform Nifty 50"

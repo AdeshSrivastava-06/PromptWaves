@@ -9,7 +9,7 @@ import re
 import sqlite3
 import threading
 import time
-from typing import Any, Literal, TypeVar
+from typing import Any, Literal, TypeVar, overload
 
 import requests
 from google import genai
@@ -93,30 +93,32 @@ def _log_call(
         logger.debug("Unable to persist LLM call log", exc_info=True)
 
 
-def _provider_models(provider: str) -> list[str]:
-    if provider == "groq":
-        if not GROQ_API_KEY:
-            return []
-        response = requests.get(
-            "https://api.groq.com/openai/v1/models",
-            headers={"Authorization": f"Bearer {GROQ_API_KEY}"},
-            timeout=8,
-        )
-        response.raise_for_status()
-        return sorted(
-            item["id"] for item in response.json().get("data", [])
-            if item.get("active", True)
-            and item.get("id")
-            and "text" in item.get("input_modalities", ["text"])
-            and "text" in item.get("output_modalities", ["text"])
-        )
+def _fetch_groq_models() -> list[str]:
+    if not GROQ_API_KEY:
+        return []
+    response = requests.get(
+        "https://api.groq.com/openai/v1/models",
+        headers={"Authorization": f"Bearer {GROQ_API_KEY}"},
+        timeout=8,
+    )
+    response.raise_for_status()
+    return sorted(
+        item["id"]
+        for item in response.json().get("data", [])
+        if item.get("active", True)
+        and item.get("id")
+        and "text" in item.get("input_modalities", ["text"])
+        and "text" in item.get("output_modalities", ["text"])
+    )
 
+
+def _fetch_gemini_models() -> list[str]:
     if not GEMINI_API_KEY:
         return []
     page_token = ""
     models: list[str] = []
     while True:
-        params = {"pageSize": 100}
+        params: dict[str, Any] = {"pageSize": 100}
         if page_token:
             params["pageToken"] = page_token
         response = requests.get(
@@ -137,6 +139,24 @@ def _provider_models(provider: str) -> list[str]:
             return sorted(set(models))
 
 
+def _provider_models(provider: str) -> list[str]:
+    return _fetch_groq_models() if provider == "groq" else _fetch_gemini_models()
+
+
+def _resolve_provider_models(provider: str, available: list[str]) -> None:
+    for tier in ("small", "large"):
+        configured = MODEL_CONFIG[provider][tier]
+        if configured in available:
+            _MODELS[provider][tier] = configured
+            continue
+        replacement = next(
+            (candidate for candidate in MODEL_CONFIG[provider][f"{tier}_replacements"] if candidate in available),
+            available[0],
+        )
+        _MODELS[provider][tier] = replacement
+        logger.warning("Configured %s %s model %s is unavailable; using %s", provider, tier, configured, replacement)
+
+
 def initialize_model_catalog(*, force: bool = False) -> dict[str, dict[str, str]]:
     """Validate configured model IDs against both API-key-specific live catalogs."""
     global _MODEL_CATALOG_READY
@@ -151,17 +171,7 @@ def initialize_model_catalog(*, force: bool = False) -> dict[str, dict[str, str]
                 logger.info("%s models available to configured key (%d): %s", provider, len(available), ", ".join(available))
                 if not available:
                     continue
-                for tier in ("small", "large"):
-                    configured = MODEL_CONFIG[provider][tier]
-                    if configured in available:
-                        _MODELS[provider][tier] = configured
-                        continue
-                    replacement = next(
-                        (candidate for candidate in MODEL_CONFIG[provider][f"{tier}_replacements"] if candidate in available),
-                        available[0],
-                    )
-                    _MODELS[provider][tier] = replacement
-                    logger.warning("Configured %s %s model %s is unavailable; using %s", provider, tier, configured, replacement)
+                _resolve_provider_models(provider, available)
             except (requests.RequestException, ValueError, KeyError, RuntimeError) as exc:
                 logger.warning("Could not validate %s model catalog; retaining configured models: %s", provider, exc)
         _MODEL_CATALOG_READY = True
@@ -210,9 +220,10 @@ def _call_gemini(model: str, system: str, prompt: str, json_mode: bool) -> tuple
 
 
 def _status_code(exc: Exception) -> int | None:
+    resp = getattr(exc, "response", None)
     code = getattr(exc, "status_code", getattr(exc, "code", None))
-    if code is None and getattr(exc, "response", None) is not None:
-        code = getattr(exc.response, "status_code", None)
+    if code is None and resp is not None:
+        code = getattr(resp, "status_code", None)
     try:
         return int(code) if code is not None else None
     except (TypeError, ValueError):
@@ -253,6 +264,52 @@ def llm_health() -> dict[str, dict[str, Any]]:
     return result
 
 
+def _read_llm_cache(c_key: str, response_model: type[T] | None) -> T | str | None:
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT provider, model, response_text, prompt_tokens, completion_tokens FROM llm_cache WHERE cache_key = ?",
+            (c_key,),
+        ).fetchone()
+    if not row:
+        return None
+    _log_call(row["provider"], row["model"], row["prompt_tokens"], row["completion_tokens"], True, "ok")
+    if response_model is not None:
+        return response_model.model_validate_json(_extract_json_str(row["response_text"]))
+    return str(row["response_text"])
+
+
+def _write_llm_cache(c_key: str, provider: str, model: str, final_text: str, p_tok: int, c_tok: int) -> None:
+    with get_conn() as conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO llm_cache (cache_key, provider, model, response_text, prompt_tokens, completion_tokens, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (c_key, provider, model, final_text, p_tok, c_tok, utc_now_iso()),
+        )
+
+
+@overload
+def call_llm(
+    prompt: str,
+    *,
+    system: str = "",
+    tier: Literal["small", "large"] = "small",
+    response_model: type[T],
+    use_cache: bool = True,
+    preferred_provider: Literal["groq", "gemini"] | None = None,
+) -> T: ...
+
+
+@overload
+def call_llm(
+    prompt: str,
+    *,
+    system: str = "",
+    tier: Literal["small", "large"] = "small",
+    response_model: None = None,
+    use_cache: bool = True,
+    preferred_provider: Literal["groq", "gemini"] | None = None,
+) -> str: ...
+
+
 def call_llm(
     prompt: str,
     *,
@@ -266,19 +323,11 @@ def call_llm(
     chain = _provider_order(tier, preferred_provider)
     if not chain:
         raise RuntimeError("No LLM API keys configured")
-    cache_model = chain[0][1]
-    c_key = _cache_key(cache_model, system, prompt)
+    c_key = _cache_key(chain[0][1], system, prompt)
     if use_cache:
-        with get_conn() as conn:
-            row = conn.execute(
-                "SELECT provider, model, response_text, prompt_tokens, completion_tokens FROM llm_cache WHERE cache_key = ?",
-                (c_key,),
-            ).fetchone()
-        if row:
-            _log_call(row["provider"], row["model"], row["prompt_tokens"], row["completion_tokens"], True, "ok")
-            if response_model is not None:
-                return response_model.model_validate_json(_extract_json_str(row["response_text"]))
-            return row["response_text"]
+        cached = _read_llm_cache(c_key, response_model)
+        if cached is not None:
+            return cached
 
     json_mode = response_model is not None
     est_tokens = max(100, (len(system) + len(prompt)) // 4)
@@ -287,17 +336,17 @@ def call_llm(
         for attempt in range(_MAX_ATTEMPTS):
             try:
                 _throttle(provider, est_tokens)
-                raw, p_tok, c_tok = _call_groq(model, system, prompt, json_mode) if provider == "groq" else _call_gemini(model, system, prompt, json_mode)
+                raw, p_tok, c_tok = (
+                    _call_groq(model, system, prompt, json_mode)
+                    if provider == "groq"
+                    else _call_gemini(model, system, prompt, json_mode)
+                )
                 if not raw or not raw.strip():
                     raise EmptyLLMOutput("Provider returned empty output")
                 parsed: T | str = response_model.model_validate_json(_extract_json_str(raw)) if response_model else raw
                 final_text = parsed.model_dump_json() if isinstance(parsed, BaseModel) else parsed
                 if use_cache:
-                    with get_conn() as conn:
-                        conn.execute(
-                            "INSERT OR REPLACE INTO llm_cache (cache_key, provider, model, response_text, prompt_tokens, completion_tokens, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                            (c_key, provider, model, final_text, p_tok, c_tok, utc_now_iso()),
-                        )
+                    _write_llm_cache(c_key, provider, model, final_text, p_tok, c_tok)
                 _log_call(provider, model, p_tok, c_tok, False, "ok")
                 logger.info("LLM call succeeded with %s/%s", provider, model)
                 return parsed
