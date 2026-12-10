@@ -5,10 +5,10 @@
 - Max Stock Limit: 20% | Max Sector Limit: 40% | Max Drawdown Rule: 12%
 
 ## Real-Price Walk-Forward Backtest
-- Annualized Sharpe Ratio: 0.039
+- Annualized Sharpe Ratio: 0.037
 - Maximum Drawdown: -20.19%
-- Portfolio Total Return: -0.10%
-- Nifty 50 Total Return (same window): 15.15%
+- Portfolio Total Return: -0.14%
+- Nifty 50 Total Return (same window): 14.98%
 
 ## Stress Tests
 - Market Down 10% (beta-adjusted): -6.78%

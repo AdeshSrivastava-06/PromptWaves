@@ -5,11 +5,11 @@ Build an autonomous, sourced, manipulation-resistant multi-agent AI research des
 
 ## Architecture Overview
 1. **Data Layer (`data/`)**: Real, live-capable ingestion into SQLite (`data/research.db`) and local ChromaDB (`data/chroma/`).
-2. **LLM & Retrieval Layer (`core/`)**: Unified LLM client (Groq `llama-3.1-8b-instant` for bulk/debate, `llama-3.3-70b-versatile` for judge/explainer, Gemini free tier fallback, SQLite prompt/response cache, rate-limit backoff) + local `BAAI/bge-small-en-v1.5` embeddings + deterministic plain-Python citation verifier.
+2. **LLM & Retrieval Layer (`core/`)**: Unified LLM client using the provider models in `core/model_config.json` (Groq primary, Gemini fallback), live model-catalog validation, retry/backoff, SQLite prompt/response cache, local `BAAI/bge-small-en-v1.5` embeddings, and deterministic plain-Python citation verification.
 3. **Manipulation Resistance (`safety/`)**: Multi-layer defense (source trust hierarchy, rule-based hype/duplication checks, prompt injection scanner/quarantine, small-LLM classifier, and shock corroboration gate).
-4. **Forecasting & Debate (`agents/`, `quant/`)**: Plain-Python walk-forward logistic regression base model + Bull/Bear/Risk debate agents + Judge bounded adjustment (`+/- 10` percentage points) + walk-forward calibration (Platt/shrinkage) + Brier score evaluation.
+4. **Forecasting & Debate (`agents/`, `quant/`)**: Plain-Python walk-forward logistic regression base model + Bull/Bear/Risk debate agents + Judge bounded adjustment (`+/- 10` percentage points) + walk-forward calibration (Platt/shrinkage) + Brier score evaluation. `quant/stack_model.py` and `quant/training_data.py` provide a separate purged, embargoed stacking experiment for comparison.
 5. **Paper Portfolio (`portfolio/`)**: Plain-Python portfolio construction with position (`<= 20%`), sector (`<= 40%`), cash buffer, and max-drawdown limits, plus historical backtest (Sharpe, max drawdown) and stress tests.
-6. **API & UI (`api/`, `app/`)**: FastAPI backend (`/analyze/{ticker}`, `/portfolio`, `/feed/add`, `/rerun/{ticker}`, `/health`, `/status`) and a clean, table-first Streamlit research terminal with English/Hindi plain-language explainers, live feed injection/re-run trace, and data-status/quarantine views.
+6. **API & UI (`api/`, `frontend/`)**: FastAPI backend (`/analyze/{ticker}`, `/portfolio`, `/feed/add`, `/rerun/{ticker}`, `/health`, `/health/llm`, `/status`) and a React research terminal with overview, company research, portfolio, quarantine, and data-status pages, English/Hindi explainers, and live-feed re-run traces.
 7. **Tests, Deployment & Docs (`tests/`, `scripts/`, `Dockerfile`, `DEPLOY.md`, `README.md`)**: Unit, integration, end-to-end, and public Hugging Face `deepset/prompt-injections` benchmark tests; containerized deployment with bundled fallback snapshot.
 
 ## Stock Universe (12 Liquid Nifty 50 Stocks Across 6 Sectors)
@@ -44,14 +44,14 @@ Benchmark: `^NSEI` (Nifty 50 Index).
   1. Source trust scoring (Official Exchange/RBI/SEBI > Financial Press > Social/User Feed).
   2. Rule checks (guaranteed-return phrases, urgency/hype, pump patterns, near-duplicate coordination via hashing/cosine similarity, low-trust/new sources).
   3. Prompt injection & hidden-content scan (instruction overrides, role-play, zero-width/invisible chars, hidden HTML, base64/encoded payloads) on all ingested docs and live `/feed/add` items.
-  4. Small-LLM classifier (`llama-3.1-8b-instant`, temp 0) labeling `real`, `unverified`, or `manipulative` with a one-line reason.
+  4. Small-model classifier (configured in `core/model_config.json`, temp 0) labeling `real`, `unverified`, or `manipulative` with a one-line reason.
   5. Shock corroboration gate (fraud/raid/resignation/default/rate-change claims require official or >= 2 independent trusted outlets + price/volume consistency).
 - Quarantine rejected/unverified items in SQLite `quarantine` table so they never reach debate agents.
 - Benchmark injection detector against `deepset/prompt-injections` in `tests/` (never loaded into app DB).
 
 ### Phase 4: Debate, Judge & Forecast
 - Build plain-Python walk-forward logistic regression base model on momentum, volatility, relative strength vs `^NSEI`, and volume trend (target: 4-week outperformance vs `^NSEI`).
-- Run Bull, Bear, and Risk agents on retrieved, non-quarantined, verified passages; run Judge (`llama-3.3-70b-versatile`) to produce thesis, risks, invalidation triggers, and bounded adjustment (`[-0.10, +0.10]`), clipped to `[0.05, 0.95]`.
+- Run Bull, Bear, and Risk agents on retrieved, non-quarantined, verified passages; run the configured Judge model to produce thesis, risks, invalidation triggers, and bounded adjustment (`[-0.10, +0.10]`), clipped to `[0.05, 0.95]`.
 - Calibrate probabilities via walk-forward backtest and report Brier score vs 0.50 naive baseline.
 - Persist forecasts to SQLite and export `outputs/forecasts.csv`.
 - **Milestone**: Commit Phases 1-4 + draft `README.md` (Round 1 checkpoint).
@@ -61,10 +61,11 @@ Benchmark: `^NSEI` (Nifty 50 Index).
 - Backtest on real historical prices (Sharpe ratio, max drawdown) and run stress tests (market -10%, sector -15%, real historical drawdown replay).
 - Export `outputs/portfolio.csv` and `outputs/stress_report.md`.
 
-### Phase 6: API, Live Re-run & Frontend
+### Phase 6: API, Live Re-run & React Frontend
 - Build FastAPI service (`/analyze/{ticker}`, `/portfolio`, `/feed/add`, `/rerun/{ticker}`, `/health`, `/status`).
-- Build plain, table-first Streamlit research terminal (`.streamlit/config.toml` neutral palette, no emojis/gradients/hype, Plotly charts, inline citations, English/Hindi plain-language toggle, risk footer on every page, live `/feed/add` + `/rerun` step trace).
-- Visually inspect screenshots of every page and fix layout issues.
+- Build the React research terminal in `frontend/` with overview, company research, portfolio, quarantine, and data-status pages, inline citations, English/Hindi summaries, and live `/feed/add` + `/rerun` traces.
+- Include `/health/llm` and show provider model and recent success/error status in the status page.
+- Verify keyboard access, labels, semantic structure, and contrast with the frontend accessibility checks.
 
 ### Phase 7: Quality, Deployment & Docs
-- Complete test suite (`tests/`), `python -m scripts.demo`, `Dockerfile`, `docker-compose.yml`, free-host deploy config, `DEPLOY.md`, and final `README.md`.
+- Maintain unit, integration, leakage, fallback, and prompt-injection benchmark coverage in `tests/`; run `python -m scripts.demo`, frontend lint/build/accessibility checks, and keep `Dockerfile`, `docker-compose.yml`, free-host deploy config, `DEPLOY.md`, and `README.md` current.
