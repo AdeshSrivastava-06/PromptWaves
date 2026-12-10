@@ -218,11 +218,11 @@ def fetch_all_filings() -> dict[str, int]:
             n, src = fetch_filings_for_ticker(ticker)
             counts[f"{ticker} ({src})"] = n
             total += n
-            print(f"  filings {ticker}: +{n} ({src})")
+            logger.info("filings %s: +%d (%s)", ticker, n, src)
         except (requests.RequestException, OSError, ValueError, RuntimeError) as exc:
             counts[ticker] = 0
             errors.append(f"{ticker}: {exc}")
-            print(f"  filings {ticker}: ERR {exc}")
+            logger.warning("filings %s: ERR %s", ticker, exc)
 
     with get_conn() as conn:
         existing = conn.execute(

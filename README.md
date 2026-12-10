@@ -29,6 +29,22 @@ flowchart TD
 
 ---
 
+## Project Structure
+- `agents/` — Bull, Bear, Risk debate and bounded Judge synthesis (`debate.py`)
+- `api/` — FastAPI server and UI/health endpoints (`main.py`)
+- `core/` — Config, model catalog, SQLite helpers, LLM client, ChromaDB retrieval, citation verifier
+- `data/` — Live/incremental fetchers (`yfinance`, NSE/BSE/IR, news RSS, RBI/SEBI macro, Reddit RSS) and snapshot fallback
+- `docs/` — Accessibility audit report (`ACCESSIBILITY.md`)
+- `frontend/` — React + Vite + Recharts research terminal (`src/`, `scripts/`, `eslint.config.js`)
+- `outputs/` — Generated forecast, portfolio, stress, and model-comparison artifacts
+- `portfolio/` — Paper portfolio sizing, backtest, and stress tests (`engine.py`)
+- `quant/` — Walk-forward quantitative model (`model.py`), wider Nifty 50 loader (`training_data.py`), and stacking experiment (`stack_model.py`)
+- `safety/` — Prompt-injection scanner, manipulation rules, and shock-verification pipeline
+- `scripts/` — End-to-end demo runner (`demo.py`)
+- `tests/` — Unit, integration, characterization, leakage, fallback, and injection-benchmark tests
+
+---
+
 ## Universe (12 Liquid Nifty 50 Stocks Across 6 Sectors)
 Selected for high liquidity, broad retail coverage, and sector diversification against the Nifty 50 (`^NSEI`) benchmark:
 - **Financial Services**: `HDFCBANK.NS`, `ICICIBANK.NS`, `SBIN.NS`
