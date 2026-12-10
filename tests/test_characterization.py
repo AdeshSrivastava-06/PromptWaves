@@ -3,18 +3,36 @@
 from __future__ import annotations
 
 import json
+import shutil
 from pathlib import Path
+
+import pytest
 
 from agents import debate as debate_mod
 from api import main as api_main
+import core.config as cfg
+import core.db as db_mod
 from core.config import TICKERS
 from core.verifier import verify_claims
+import portfolio.engine as port_mod
 from portfolio.engine import build_paper_portfolio
 from quant.model import predict_base_probability
 from safety.injection import scan_prompt_injection
 from safety.rules import check_manipulation_rules
 
 GOLDEN_PATH = Path(__file__).parent / "snapshots" / "characterization_golden.json"
+FROZEN_DB_PATH = Path(__file__).parent / "fixtures" / "frozen_research.db"
+
+
+@pytest.fixture(autouse=True)
+def frozen_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Run characterization tests strictly against an isolated copy of frozen_research.db."""
+    db_copy = tmp_path / "frozen_research.db"
+    shutil.copy2(FROZEN_DB_PATH, db_copy)
+    monkeypatch.setattr(cfg, "DB_PATH", db_copy)
+    monkeypatch.setattr(db_mod, "DB_PATH", db_copy)
+    monkeypatch.setattr(port_mod, "OUTPUTS_DIR", tmp_path)
+    return db_copy
 
 
 def test_golden_quant_portfolio_verifier_and_safety():
