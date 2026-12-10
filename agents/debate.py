@@ -136,7 +136,7 @@ def _run_debate_round(
     doc_lookup: dict[str, str],
     passage_meta: dict[str, dict],
     has_keys: bool,
-) -> tuple[dict[str, list[dict]], dict[str, str], dict[str, dict], dict[str, str], float]:
+) -> tuple[dict[str, list[dict]], dict[str, str], dict[str, dict], dict[str, str], float | None]:
     passages_text = _format_passages(passages)
     verified_by_role: dict[str, list[dict]] = {"Bull": [], "Bear": [], "Risk": []}
     stance_by_role: dict[str, str] = {}
@@ -150,8 +150,8 @@ def _run_debate_round(
         reason = "No LLM API keys configured" if not has_keys else "No verified passages found in sources"
         for role in roles:
             stance_by_role[role] = reason
-            agent_citation_stats[role] = {"total": 0, "passed": 0, "pass_rate": 1.0, "dropped": 0}
-        return verified_by_role, stance_by_role, agent_citation_stats, failed_agents, 1.0
+            agent_citation_stats[role] = {"total": 0, "passed": 0, "pass_rate": None, "dropped": 0}
+        return verified_by_role, stance_by_role, agent_citation_stats, failed_agents, None
 
     for role in roles:
         try:
@@ -177,10 +177,10 @@ def _run_debate_round(
             total_passed += v_res["passed"]
         except (RuntimeError, ValueError, OSError) as exc:
             stance_by_role[role] = f"{role} agent unavailable: {exc}"
-            agent_citation_stats[role] = {"total": 0, "passed": 0, "pass_rate": 1.0, "dropped": 0}
+            agent_citation_stats[role] = {"total": 0, "passed": 0, "pass_rate": None, "dropped": 0}
             failed_agents[role] = str(exc)
 
-    pass_rate = round(total_passed / total_claims, 4) if total_claims > 0 else 1.0
+    pass_rate = round(total_passed / total_claims, 4) if total_claims > 0 else None
     return verified_by_role, stance_by_role, agent_citation_stats, failed_agents, pass_rate
 
 

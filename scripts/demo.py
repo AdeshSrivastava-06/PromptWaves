@@ -55,10 +55,12 @@ def main() -> None:
         ensure_fresh_data(t)
         fc = analyze_ticker(t, save=True)
         forecasts.append(fc)
+        cit_rate = fc["debate"]["overall_citation_pass_rate"]
+        cit_str = f"{cit_rate:.2f}" if cit_rate is not None else "N/A"
         print(
             f"   {t:14s} | {fc['direction']:20s} | p={fc['probability']:.3f} "
             f"(base={fc['base_probability']:.3f}, adj={fc['adjustment']:+.3f}) "
-            f"| cit_pass={fc['debate']['overall_citation_pass_rate']:.2f}"
+            f"| cit_pass={cit_str}"
         )
 
     export_forecasts_csv(forecasts)

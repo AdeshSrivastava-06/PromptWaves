@@ -130,6 +130,57 @@ def index_documents(ticker: str | None = None, batch_size: int = 64) -> int:
     return len(pending_ids)
 
 
+def _fetch_ticker_anchor_passages(
+    ticker: str,
+    as_of: str | None,
+) -> list[dict]:
+    """Fetch latest non-quarantined filing, fundamentals, and news anchors for ticker."""
+    as_of_ts = _iso_to_ts(as_of) if as_of else None
+    quotas = {"filing": 1, "fundamentals": 1, "news": 2, "live_feed": 1}
+    counts = {k: 0 for k in quotas}
+    anchors: list[dict] = []
+
+    with get_conn() as conn:
+        rows = conn.execute(
+            """
+            SELECT doc_id, ticker, source, source_type, url, published_at, text, trust_score
+            FROM documents
+            WHERE ticker = ? AND safety_status != 'quarantined'
+              AND source_type IN ('filing', 'fundamentals', 'news', 'live_feed')
+            ORDER BY published_at DESC
+            """,
+            (ticker,),
+        ).fetchall()
+
+    for row in rows:
+        stype = row["source_type"]
+        if counts.get(stype, 0) >= quotas.get(stype, 0):
+            continue
+        if as_of_ts is not None and _iso_to_ts(row["published_at"]) > as_of_ts:
+            continue
+        chunks = chunk_text(row["text"])
+        if not chunks:
+            continue
+        counts[stype] = counts.get(stype, 0) + 1
+        anchors.append(
+            {
+                "chunk_id": f"{row['doc_id']}__c0",
+                "doc_id": row["doc_id"],
+                "ticker": row["ticker"],
+                "source": row["source"],
+                "source_type": stype,
+                "url": row["url"],
+                "published_at": row["published_at"],
+                "trust_score": float(row["trust_score"] or 0.5),
+                "text": chunks[0],
+            }
+        )
+        if all(counts[k] >= quotas[k] for k in ("filing", "fundamentals", "news")):
+            break
+
+    return anchors
+
+
 def retrieve_passages(
     ticker: str,
     query: str,
@@ -139,9 +190,10 @@ def retrieve_passages(
     include_macro: bool = True,
 ) -> list[dict]:
     """Retrieve top_k passages published <= as_of from non-quarantined documents."""
+    anchor_passages = _fetch_ticker_anchor_passages(ticker, as_of) if top_k >= 4 else []
     col = get_chroma_collection()
     if col.count() == 0:
-        return []
+        return anchor_passages[:top_k]
 
     embedder = get_embedder()
     q_emb = embedder.encode([query], normalize_embeddings=True).tolist()
@@ -178,11 +230,14 @@ def retrieve_passages(
             ).fetchall()
             allowed_ids = {r["doc_id"] for r in rows}
 
-    passages: list[dict] = []
-    seen_doc_chunks: set[str] = set()
+    passages: list[dict] = list(anchor_passages[:top_k])
+    seen_doc_chunks: set[str] = {p["chunk_id"] for p in passages}
+    seen_anchor_docs: set[str] = {p["doc_id"] for p in passages}
     for cid, text, meta in zip(ids_out, docs_out, metas_out, strict=False):
+        if len(passages) >= top_k:
+            break
         did = meta.get("doc_id", "")
-        if did not in allowed_ids or cid in seen_doc_chunks:
+        if did not in allowed_ids or cid in seen_doc_chunks or did in seen_anchor_docs:
             continue
         seen_doc_chunks.add(cid)
         passages.append(
@@ -198,7 +253,5 @@ def retrieve_passages(
                 "text": text,
             }
         )
-        if len(passages) >= top_k:
-            break
 
     return passages

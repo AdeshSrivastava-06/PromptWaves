@@ -350,7 +350,7 @@ def call_llm(
                 _log_call(provider, model, p_tok, c_tok, False, "ok")
                 logger.info("LLM call succeeded with %s/%s", provider, model)
                 return parsed
-            except (RuntimeError, ValueError, OSError, ValidationError, json.JSONDecodeError) as exc:
+            except Exception as exc:  # noqa: BLE001
                 last_error = f"{provider}/{model}: {exc}"
                 code = _status_code(exc)
                 status = "validation_error" if isinstance(exc, (ValidationError, json.JSONDecodeError, EmptyLLMOutput)) else "error"
