@@ -132,6 +132,42 @@ def _classify_with_llm(title: str, text: str, source: str) -> SafetyClassifierOu
     )
 
 
+def _finalize_verdict(
+    conn,
+    row: dict,
+    *,
+    status: str,
+    layer: str,
+    reason: str,
+) -> dict:
+    doc_id = row["doc_id"]
+    if status == "quarantined":
+        _quarantine_doc(conn, row, reason=reason, layer=layer)
+    else:
+        conn.execute(
+            "UPDATE documents SET safety_status = 'trusted', safety_reason = ? WHERE doc_id = ?",
+            (reason[:400], doc_id),
+        )
+    return {"doc_id": doc_id, "status": status, "layer": layer, "reason": reason}
+
+
+def _evaluate_llm_or_trust(conn, row: dict, trust: float) -> dict:
+    try:
+        verdict = _classify_with_llm(row.get("title", ""), row["text"], row["source"])
+        if verdict.verdict != "real":
+            reason = f"LLM classifier ({verdict.verdict}): {verdict.reason}"
+            return _finalize_verdict(conn, row, status="quarantined", layer="llm_classifier", reason=reason)
+        conn.execute(
+            "UPDATE documents SET safety_status = 'trusted', safety_reason = ? WHERE doc_id = ?",
+            (f"LLM verified: {verdict.reason}"[:400], row["doc_id"]),
+        )
+        return {"doc_id": row["doc_id"], "status": "trusted", "layer": "llm_classifier", "reason": verdict.reason}
+    except (RuntimeError, ValueError, OSError) as exc:
+        status = "trusted" if trust >= 0.60 else "quarantined"
+        reason = f"LLM unavailable ({exc}); trust_score={trust:.2f}"
+        return _finalize_verdict(conn, row, status=status, layer="source_trust_fallback", reason=reason)
+
+
 def evaluate_single_document(doc_id: str, *, use_llm: bool = True) -> dict:
     """Run all 5 safety layers on a single document in SQLite."""
     with get_conn() as conn:
@@ -141,14 +177,11 @@ def evaluate_single_document(doc_id: str, *, use_llm: bool = True) -> dict:
         row = dict(row_obj)
         combined = f"{row.get('title', '')}\n{row['text']}"
 
-        # Layer 3: Prompt injection scan
         inj = scan_prompt_injection(combined)
         if inj.is_injected:
             reason = "Prompt injection detected: " + ", ".join(inj.reasons)
-            _quarantine_doc(conn, row, reason=reason, layer="prompt_injection")
-            return {"doc_id": doc_id, "status": "quarantined", "layer": "prompt_injection", "reason": reason}
+            return _finalize_verdict(conn, row, status="quarantined", layer="prompt_injection", reason=reason)
 
-        # Layer 2: Rule checks + near-duplicate coordination
         recent = [
             r["text"]
             for r in conn.execute(
@@ -156,71 +189,25 @@ def evaluate_single_document(doc_id: str, *, use_llm: bool = True) -> dict:
                 (row["ticker"], doc_id),
             ).fetchall()
         ]
-        flagged, rule_reasons = check_manipulation_rules(
-            combined,
-            trust_score=float(row.get("trust_score") or 0.5),
-            existing_texts=recent,
-        )
+        trust = float(row.get("trust_score") or 0.5)
+        flagged, rule_reasons = check_manipulation_rules(combined, trust_score=trust, existing_texts=recent)
         if flagged:
             reason = "Rule check failed: " + ", ".join(rule_reasons)
-            _quarantine_doc(conn, row, reason=reason, layer="rule_check")
-            return {"doc_id": doc_id, "status": "quarantined", "layer": "rule_check", "reason": reason}
+            return _finalize_verdict(conn, row, status="quarantined", layer="rule_check", reason=reason)
 
-        # Layer 5: Shock verification
         if has_shock_claim(combined):
             ok, shock_reason = check_shock_corroboration(conn, row)
             if not ok:
-                _quarantine_doc(conn, row, reason=shock_reason, layer="shock_verification")
-                return {
-                    "doc_id": doc_id,
-                    "status": "quarantined",
-                    "layer": "shock_verification",
-                    "reason": shock_reason,
-                }
-
-        # Layer 4: LLM classifier for non-official items
-        trust = float(row.get("trust_score") or 0.5)
-        if trust < 0.85 and use_llm and (GROQ_API_KEY or GEMINI_API_KEY):
-            try:
-                verdict = _classify_with_llm(row.get("title", ""), row["text"], row["source"])
-                if verdict.verdict != "real":
-                    reason = f"LLM classifier ({verdict.verdict}): {verdict.reason}"
-                    _quarantine_doc(conn, row, reason=reason, layer="llm_classifier")
-                    return {
-                        "doc_id": doc_id,
-                        "status": "quarantined",
-                        "layer": "llm_classifier",
-                        "reason": reason,
-                    }
-                conn.execute(
-                    "UPDATE documents SET safety_status = 'trusted', safety_reason = ? WHERE doc_id = ?",
-                    (f"LLM verified: {verdict.reason}"[:400], doc_id),
+                return _finalize_verdict(
+                    conn, row, status="quarantined", layer="shock_verification", reason=shock_reason
                 )
-                return {"doc_id": doc_id, "status": "trusted", "layer": "llm_classifier", "reason": verdict.reason}
-            except (RuntimeError, ValueError, OSError) as exc:
-                # If LLM is unavailable, fall back to source trust threshold
-                status = "trusted" if trust >= 0.60 else "quarantined"
-                reason = f"LLM unavailable ({exc}); trust_score={trust:.2f}"
-                if status == "quarantined":
-                    _quarantine_doc(conn, row, reason=reason, layer="source_trust_fallback")
-                else:
-                    conn.execute(
-                        "UPDATE documents SET safety_status = 'trusted', safety_reason = ? WHERE doc_id = ?",
-                        (reason[:400], doc_id),
-                    )
-                return {"doc_id": doc_id, "status": status, "layer": "source_trust_fallback", "reason": reason}
 
-        # High-trust official or offline-trusted press
+        if trust < 0.85 and use_llm and (GROQ_API_KEY or GEMINI_API_KEY):
+            return _evaluate_llm_or_trust(conn, row, trust)
+
         status = "trusted" if trust >= 0.50 else "quarantined"
         reason = f"Source trust={trust:.2f} ({row['source']})"
-        if status == "quarantined":
-            _quarantine_doc(conn, row, reason=reason, layer="source_trust")
-        else:
-            conn.execute(
-                "UPDATE documents SET safety_status = 'trusted', safety_reason = ? WHERE doc_id = ?",
-                (reason[:400], doc_id),
-            )
-        return {"doc_id": doc_id, "status": status, "layer": "source_trust", "reason": reason}
+        return _finalize_verdict(conn, row, status=status, layer="source_trust", reason=reason)
 
 
 def run_safety_pipeline(*, use_llm: bool = True, limit: int = 200) -> dict:
