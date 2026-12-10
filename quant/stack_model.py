@@ -268,57 +268,43 @@ def _evaluate_old_model_on_untouched(
     return eval_df["target"].values.astype(int), p_cal
 
 
-def run_stack_experiment() -> dict:
-    """Train OOF stacking + calibration, evaluate on untouched period, and write new outputs."""
-    panel = load_quant_training_panel()
-    full_df = build_cross_sectional_dataset(panel, horizon_days=HORIZON_DAYS)
-    labeled = full_df.dropna(subset=[*STACK_FEATURES, "target"]).copy()
-    unique_dates = sorted(labeled["date"].unique())
+def _fit_base_and_predict(
+    train_df: pd.DataFrame,
+    eval_df: pd.DataFrame,
+) -> tuple[dict[str, ProbEstimator], np.ndarray]:
+    models = _make_base_models()
+    preds = []
+    X_tr = train_df[STACK_FEATURES].values
+    y_tr = train_df["target"].values.astype(int)
+    X_ev = eval_df[STACK_FEATURES].values
+    for model in models.values():
+        model.fit(X_tr, y_tr)
+        preds.append(model.predict_proba(X_ev)[:, 1])
+    return models, np.column_stack(preds)
 
-    purge_gap = HORIZON_DAYS + EMBARGO_DAYS
-    n_dates = len(unique_dates)
-    base_end_idx = int(n_dates * 0.65)
-    cal_start_idx = base_end_idx + purge_gap
-    cal_end_idx = int(n_dates * 0.80)
-    eval_start_idx = cal_end_idx + purge_gap
 
-    base_dates = unique_dates[:base_end_idx]
-    cal_dates = unique_dates[cal_start_idx:cal_end_idx]
-    eval_dates = unique_dates[eval_start_idx:]
-
-    # 1. Purged walk-forward OOF predictions for stacking meta-learner
-    splits = purged_walk_forward_splits(base_dates, n_splits=5, embargo_days=EMBARGO_DAYS, horizon_days=HORIZON_DAYS)
+def _fit_oof_meta_learner(labeled: pd.DataFrame, base_dates: list) -> LogisticRegression:
+    splits = purged_walk_forward_splits(
+        base_dates, n_splits=5, embargo_days=EMBARGO_DAYS, horizon_days=HORIZON_DAYS
+    )
     oof_X, oof_y = [], []
     for tr_dates, va_dates in splits:
         tr = labeled[labeled["date"].isin(tr_dates)]
         va = labeled[labeled["date"].isin(va_dates)]
         if len(tr) < 100 or va.empty:
             continue
-        models = _make_base_models()
-        fold_preds = []
-        for m in models.values():
-            m.fit(tr[STACK_FEATURES].values, tr["target"].values.astype(int))
-            fold_preds.append(m.predict_proba(va[STACK_FEATURES].values)[:, 1])
-        oof_X.append(np.column_stack(fold_preds))
+        _, fold_preds = _fit_base_and_predict(tr, va)
+        oof_X.append(fold_preds)
         oof_y.append(va["target"].values.astype(int))
-
-    oof_meta_X = np.vstack(oof_X)
-    oof_meta_y = np.concatenate(oof_y)
     meta_clf = LogisticRegression(C=0.5, max_iter=1000)
-    meta_clf.fit(oof_meta_X, oof_meta_y)
+    meta_clf.fit(np.vstack(oof_X), np.concatenate(oof_y))
+    return meta_clf
 
-    # 2. Fit base models on all base_dates, calibrate on held-out cal_dates
-    base_df = labeled[labeled["date"].isin(base_dates)]
-    cal_df = labeled[labeled["date"].isin(cal_dates)]
-    base_models_cal = _make_base_models()
-    cal_preds = []
-    for m in base_models_cal.values():
-        m.fit(base_df[STACK_FEATURES].values, base_df["target"].values.astype(int))
-        cal_preds.append(m.predict_proba(cal_df[STACK_FEATURES].values)[:, 1])
-    cal_meta_p = meta_clf.predict_proba(np.column_stack(cal_preds))[:, 1]
-    cal_y = cal_df["target"].values.astype(int)
 
-    # Compare Platt vs Isotonic on calibration period
+def _fit_calibrator(
+    cal_meta_p: np.ndarray,
+    cal_y: np.ndarray,
+) -> tuple[str, LogisticRegression | IsotonicRegression]:
     platt = LogisticRegression(C=1.0, max_iter=1000)
     platt.fit(cal_meta_p.reshape(-1, 1), cal_y)
     p_platt = platt.predict_proba(cal_meta_p.reshape(-1, 1))[:, 1]
@@ -327,60 +313,45 @@ def run_stack_experiment() -> dict:
     iso.fit(cal_meta_p, cal_y)
     p_iso = iso.predict(cal_meta_p)
 
-    cal_method = "platt" if brier_score_loss(cal_y, p_platt) <= brier_score_loss(cal_y, p_iso) else "isotonic"
+    if brier_score_loss(cal_y, p_platt) <= brier_score_loss(cal_y, p_iso):
+        return "platt", platt
+    return "isotonic", iso
 
-    # 3. Evaluate honestly on final untouched eval_dates
-    eval_df = labeled[labeled["date"].isin(eval_dates)]
-    eval_y = eval_df["target"].values.astype(int)
 
-    # Refit base models on pre-eval (base + cal, still purged before eval_start)
-    pre_eval_dates = unique_dates[: eval_start_idx - purge_gap]
-    pre_eval_df = labeled[labeled["date"].isin(pre_eval_dates)]
-    final_base_models = _make_base_models()
-    ev_preds = []
-    for m in final_base_models.values():
-        m.fit(pre_eval_df[STACK_FEATURES].values, pre_eval_df["target"].values.astype(int))
-        ev_preds.append(m.predict_proba(eval_df[STACK_FEATURES].values)[:, 1])
-    ev_meta_p = meta_clf.predict_proba(np.column_stack(ev_preds))[:, 1]
-
+def _apply_calibrator(
+    cal_method: str,
+    calibrator: LogisticRegression | IsotonicRegression,
+    meta_probs: np.ndarray,
+) -> np.ndarray:
     if cal_method == "platt":
-        ev_cal_p = np.clip(platt.predict_proba(ev_meta_p.reshape(-1, 1))[:, 1], 0.05, 0.95)
+        raw = calibrator.predict_proba(meta_probs.reshape(-1, 1))[:, 1]
     else:
-        ev_cal_p = np.clip(iso.predict(ev_meta_p), 0.05, 0.95)
+        raw = calibrator.predict(meta_probs)
+    return np.clip(raw, 0.05, 0.95)
 
-    naive_p = np.full_like(ev_cal_p, 0.50)
-    m_new = _metrics_dict(eval_y, ev_cal_p)
-    m_naive = _metrics_dict(eval_y, naive_p)
 
-    # Also evaluate old model on the exact same untouched eval_dates (for the 12 universe tickers)
-    old_y, old_p = _evaluate_old_model_on_untouched(panel, unique_dates[eval_start_idx - purge_gap - 1], eval_dates)
-    m_old = _metrics_dict(old_y, old_p) if len(old_y) > 0 else {"brier": 0.25, "log_loss": 0.6931, "auc": 0.5, "n": 0}
-
-    # New model specifically on the 12 app universe tickers in eval_dates (apples-to-apples!)
-    mask_12 = eval_df["ticker"].isin(TICKERS).values
-    m_new_12 = _metrics_dict(eval_y[mask_12], ev_cal_p[mask_12]) if np.any(mask_12) else m_new
-    m_naive_12 = _metrics_dict(eval_y[mask_12], naive_p[mask_12]) if np.any(mask_12) else m_naive
-
-    reliability = _reliability_table(eval_y, ev_cal_p, n_bins=5)
-    beats_old = m_new_12["brier"] < m_old["brier"]
-
-    # 4. Generate latest forecasts for the 12 app universe tickers using full labeled history
+def _export_stack_outputs(
+    full_df: pd.DataFrame,
+    labeled: pd.DataFrame,
+    meta_clf: LogisticRegression,
+    cal_method: str,
+    calibrator: LogisticRegression | IsotonicRegression,
+) -> None:
     all_trained = _make_base_models()
-    for m in all_trained.values():
-        m.fit(labeled[STACK_FEATURES].values, labeled["target"].values.astype(int))
+    X_all = labeled[STACK_FEATURES].values
+    y_all = labeled["target"].values.astype(int)
+    for model in all_trained.values():
+        model.fit(X_all, y_all)
 
     latest_rows = []
     for t in TICKERS:
-        t_rows = full_df[(full_df["ticker"] == t)].dropna(subset=STACK_FEATURES)
+        t_rows = full_df[full_df["ticker"] == t].dropna(subset=STACK_FEATURES)
         if t_rows.empty:
             continue
         last_row = t_rows.iloc[-1:]
         ps = [m.predict_proba(last_row[STACK_FEATURES].values)[:, 1][0] for m in all_trained.values()]
-        mp = meta_clf.predict_proba(np.array([ps]))[:, 1][0]
-        if cal_method == "platt":
-            cp = float(np.clip(platt.predict_proba(np.array([[mp]]))[:, 1][0], 0.05, 0.95))
-        else:
-            cp = float(np.clip(iso.predict(np.array([mp]))[0], 0.05, 0.95))
+        mp = meta_clf.predict_proba(np.array([ps]))[:, 1]
+        cp = float(_apply_calibrator(cal_method, calibrator, mp)[0])
         latest_rows.append(
             {
                 "ticker": t,
@@ -422,11 +393,23 @@ def run_stack_experiment() -> dict:
     port_new = build_paper_portfolio(port_input)
     pd.DataFrame(port_new["positions"]).to_csv(OUTPUTS_DIR / "portfolio_new.csv", index=False)
 
-    # 5. Write outputs/model_report.md
+
+def _write_model_report(
+    n_stocks: int,
+    eval_dates: list,
+    cal_method: str,
+    m_naive_12: dict,
+    m_old: dict,
+    m_new_12: dict,
+    m_new: dict,
+    m_naive: dict,
+    reliability: list[dict],
+    beats_old: bool,
+) -> None:
     report_lines = [
         "# Quantitative Model Comparison Report",
         "",
-        f"- **Training Universe**: {panel['ticker'].nunique() - 1} Nifty 50 stocks (`quant_training_prices`), >= 5y daily history",
+        f"- **Training Universe**: {n_stocks} Nifty 50 stocks (`quant_training_prices`), >= 5y daily history",
         f"- **Untouched Evaluation Window**: {str(eval_dates[0])[:10]} to {str(eval_dates[-1])[:10]} ({len(eval_dates)} trading days, purged + {EMBARGO_DAYS}d embargo)",
         f"- **Calibration Selected**: `{cal_method}`",
         "",
@@ -438,7 +421,7 @@ def run_stack_experiment() -> dict:
         f"| Old Quant Model (7-feat LogReg) | {m_old['brier']:.4f} | {m_old['log_loss']:.4f} | {m_old['auc']:.4f} | {m_old['n']} |",
         f"| New Purged Stack ({cal_method}) | {m_new_12['brier']:.4f} | {m_new_12['log_loss']:.4f} | {m_new_12['auc']:.4f} | {m_new_12['n']} |",
         "",
-        f"## Untouched Period Metrics (All {panel['ticker'].nunique() - 1} Nifty 50 Stocks)",
+        f"## Untouched Period Metrics (All {n_stocks} Nifty 50 Stocks)",
         f"- New Purged Stack: Brier={m_new['brier']:.4f}, Log Loss={m_new['log_loss']:.4f}, AUC={m_new['auc']:.4f} (n={m_new['n']})",
         f"- Naive 50% Baseline: Brier={m_naive['brier']:.4f}, Log Loss={m_naive['log_loss']:.4f}",
         "",
@@ -446,19 +429,81 @@ def run_stack_experiment() -> dict:
         "",
         "| Prob Bin | Count | Predicted Mean | Actual Outperform Rate |",
         "| --- | ---: | ---: | ---: |",
-    ]
-    for r in reliability:
-        report_lines.append(
+        *[
             f"| {r['bin']} | {r['count']} | {r['pred_mean']:.4f} | {r['actual_rate']:.4f} |"
-        )
-    report_lines.extend(
-        [
-            "",
-            "## Decision",
-            f"- Beats Old Model on untouched 12-stock Brier: **{'YES' if beats_old else 'NO'}** ({m_new_12['brier']:.4f} vs {m_old['brier']:.4f}).",
-        ]
-    )
+            for r in reliability
+        ],
+        "",
+        "## Decision",
+        f"- Beats Old Model on untouched 12-stock Brier: **{'YES' if beats_old else 'NO'}** ({m_new_12['brier']:.4f} vs {m_old['brier']:.4f}).",
+    ]
     (OUTPUTS_DIR / "model_report.md").write_text("\n".join(report_lines), encoding="utf-8")
+
+
+def run_stack_experiment() -> dict:
+    """Train OOF stacking + calibration, evaluate on untouched period, and write new outputs."""
+    panel = load_quant_training_panel()
+    full_df = build_cross_sectional_dataset(panel, horizon_days=HORIZON_DAYS)
+    labeled = full_df.dropna(subset=[*STACK_FEATURES, "target"]).copy()
+    unique_dates = sorted(labeled["date"].unique())
+
+    purge_gap = HORIZON_DAYS + EMBARGO_DAYS
+    n_dates = len(unique_dates)
+    base_end_idx = int(n_dates * 0.65)
+    cal_start_idx = base_end_idx + purge_gap
+    cal_end_idx = int(n_dates * 0.80)
+    eval_start_idx = cal_end_idx + purge_gap
+
+    base_dates = unique_dates[:base_end_idx]
+    cal_dates = unique_dates[cal_start_idx:cal_end_idx]
+    eval_dates = unique_dates[eval_start_idx:]
+
+    meta_clf = _fit_oof_meta_learner(labeled, base_dates)
+
+    base_df = labeled[labeled["date"].isin(base_dates)]
+    cal_df = labeled[labeled["date"].isin(cal_dates)]
+    _, cal_preds = _fit_base_and_predict(base_df, cal_df)
+    cal_meta_p = meta_clf.predict_proba(cal_preds)[:, 1]
+    cal_y = cal_df["target"].values.astype(int)
+    cal_method, calibrator = _fit_calibrator(cal_meta_p, cal_y)
+
+    eval_df = labeled[labeled["date"].isin(eval_dates)]
+    eval_y = eval_df["target"].values.astype(int)
+    pre_eval_dates = unique_dates[: eval_start_idx - purge_gap]
+    pre_eval_df = labeled[labeled["date"].isin(pre_eval_dates)]
+    _, ev_preds = _fit_base_and_predict(pre_eval_df, eval_df)
+    ev_meta_p = meta_clf.predict_proba(ev_preds)[:, 1]
+    ev_cal_p = _apply_calibrator(cal_method, calibrator, ev_meta_p)
+
+    naive_p = np.full_like(ev_cal_p, 0.50)
+    m_new = _metrics_dict(eval_y, ev_cal_p)
+    m_naive = _metrics_dict(eval_y, naive_p)
+
+    old_y, old_p = _evaluate_old_model_on_untouched(
+        panel, unique_dates[eval_start_idx - purge_gap - 1], eval_dates
+    )
+    m_old = _metrics_dict(old_y, old_p) if len(old_y) > 0 else {"brier": 0.25, "log_loss": 0.6931, "auc": 0.5, "n": 0}
+
+    mask_12 = eval_df["ticker"].isin(TICKERS).values
+    m_new_12 = _metrics_dict(eval_y[mask_12], ev_cal_p[mask_12]) if np.any(mask_12) else m_new
+    m_naive_12 = _metrics_dict(eval_y[mask_12], naive_p[mask_12]) if np.any(mask_12) else m_naive
+
+    reliability = _reliability_table(eval_y, ev_cal_p, n_bins=5)
+    beats_old = m_new_12["brier"] < m_old["brier"]
+
+    _export_stack_outputs(full_df, labeled, meta_clf, cal_method, calibrator)
+    _write_model_report(
+        panel["ticker"].nunique() - 1,
+        eval_dates,
+        cal_method,
+        m_naive_12,
+        m_old,
+        m_new_12,
+        m_new,
+        m_naive,
+        reliability,
+        beats_old,
+    )
 
     return {
         "eval_window": (str(eval_dates[0])[:10], str(eval_dates[-1])[:10]),
