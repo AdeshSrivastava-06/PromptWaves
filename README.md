@@ -68,9 +68,14 @@ Live freshness rules: on `/analyze/{ticker}` or `/rerun/{ticker}`, prices older 
 
 ## Evaluation & Measured Results
 
-1. **Forecast Calibration (`quant/model.py`)**:
-   - Walk-forward logistic regression on momentum (`5d`, `20d`, `60d`), `20d` volatility, relative strength vs `^NSEI`, and volume ratio, with a strict 20-day purge gap.
+1. **Forecast Calibration (`quant/model.py` & `quant/stack_model.py`)**:
+   - **Live Model (`quant/model.py`)**: Walk-forward regularised logistic regression on momentum (`5d`, `20d`, `60d`), `20d` volatility, relative strength vs `^NSEI`, and volume ratio, with a strict 20-day purge gap.
    - Walk-forward Brier score (`n=1,056`): **0.2520** (raw) -> **0.2499** (calibrated, shrinkage `alpha=0.30`) vs **0.2500** naive `0.50` baseline.
+   - **Wider-Universe Stacking Experiment (`quant/stack_model.py`, `outputs/model_report.md`)**: Trained on 49 Nifty 50 stocks (6y daily `yfinance` history in `quant_training_prices`; `TATAMOTORS.NS` dropped with 0 rows) using 22 causal + cross-sectional rank features, purged walk-forward splits (`20d` embargo), OOF Logistic Regression stacking (`LR + RF + HistGB`), and Platt calibration. Evaluated on the final untouched period (`2026-01-13` to `2026-11-11`, `n=2,434` on the 12 app stocks):
+     - Naive 50% Baseline: Brier **0.2500**, Log Loss **0.6931**, AUC **0.5000**
+     - Existing 7-feat LogReg: Brier **0.2497**, Log Loss **0.6925**, AUC **0.5563**
+     - New Purged Stack (Platt): Brier **0.2506**, Log Loss **0.6943**, AUC **0.5224** (All 49 stocks `n=9,936`: Brier **0.2501**, Log Loss **0.6932**, AUC **0.5006**)
+     - Because the new stack did **not** beat the existing model on the untouched period, the live app retains the existing 7-feature Logistic Regression model.
 2. **Citation Faithfulness (`core/verifier.py`)**:
    - Plain-Python verifier checks normalized substring/minimal-fuzzy quote match in `doc_id` and verifies every number in the claim appears in the quote. Failed claims are dropped.
    - Unit tests and demo pipeline pass at **100%** citation verification enforcement.

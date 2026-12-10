@@ -1,0 +1,13 @@
+ticker,name,sector,probability,vol_20d,weight,weight_pct
+ONGC.NS,Oil and Natural Gas Corporation,Energy,0.5045,0.1349,0.142,14.2
+MARUTI.NS,Maruti Suzuki India,Automobiles,0.5107,0.3451,0.1319,13.19
+HINDUNILVR.NS,Hindustan Unilever,Consumer Staples,0.5065,0.3031,0.0913,9.13
+INFY.NS,Infosys,Information Technology,0.5069,0.3287,0.0893,8.93
+SUNPHARMA.NS,Sun Pharmaceutical Industries,Healthcare,0.5044,0.2377,0.0788,7.88
+SBIN.NS,State Bank of India,Financial Services,0.5045,0.2576,0.0743,7.43
+RELIANCE.NS,Reliance Industries,Energy,0.5024,0.1715,0.0596,5.96
+ITC.NS,ITC Limited,Consumer Staples,0.5028,0.2183,0.0546,5.46
+M&M.NS,Mahindra & Mahindra,Automobiles,0.5031,0.26,0.0507,5.07
+HDFCBANK.NS,HDFC Bank,Financial Services,0.5029,0.253,0.0488,4.88
+TCS.NS,Tata Consultancy Services,Information Technology,0.504,0.3601,0.0473,4.73
+ICICIBANK.NS,ICICI Bank,Financial Services,0.5023,0.311,0.0315,3.15
