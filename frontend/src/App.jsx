@@ -22,8 +22,8 @@ export default function App() {
   useEffect(() => {
     const active = TABS.find((t) => t.id === tab);
     document.title = active
-      ? `${active.label} — Promptwaves NSE Research Desk`
-      : "Promptwaves NSE Research Desk";
+      ? `${active.label} — SignalDesk`
+      : "SignalDesk";
 
     if (!didMount.current) {
       didMount.current = true;
@@ -55,7 +55,7 @@ export default function App() {
 
       <header className="topbar">
         <div className="brand">
-          <span className="brand-title">Promptwaves Research Desk</span>
+          <span className="brand-title">SignalDesk</span>
           <span className="brand-sub">NSE / NIFTY 50 TERMINAL</span>
         </div>
         <nav className="nav" aria-label="Primary">
