@@ -8,14 +8,14 @@ import time
 from urllib.parse import urlparse
 from urllib.robotparser import RobotFileParser
 
-logger = logging.getLogger(__name__)
-
 import pdfplumber
 import pypdf
 import requests
 from bs4 import BeautifulSoup
 
 from core.config import REQUEST_DELAY_SEC, USER_AGENT
+
+logger = logging.getLogger(__name__)
 
 _ROBOTS_CACHE: dict[str, RobotFileParser | None] = {}
 _LAST_REQUEST_TIME: dict[str, float] = {}
@@ -54,14 +54,14 @@ def is_allowed_by_robots(session: requests.Session, url: str) -> bool:
                 _ROBOTS_CACHE[base] = rp_parser
             else:
                 _ROBOTS_CACHE[base] = None
-        except Exception:
+        except (requests.RequestException, OSError, ValueError):
             _ROBOTS_CACHE[base] = None
     rp: RobotFileParser | None = _ROBOTS_CACHE[base]
     if rp is None:
         return True
     try:
         return rp.can_fetch(USER_AGENT, url)
-    except Exception:
+    except (TypeError, ValueError):
         return True
 
 
@@ -99,7 +99,7 @@ def polite_get(
         resp._content = b"".join(chunks)
         resp.close()
         return resp
-    except Exception:
+    except (requests.RequestException, OSError, ValueError):
         return None
 
 

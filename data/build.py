@@ -38,7 +38,7 @@ def print_summary() -> list[str]:
             )
 
         print("\n=== PER-TICKER SUMMARY ===")
-        for ticker in [BENCHMARK_TICKER] + TICKERS:
+        for ticker in [BENCHMARK_TICKER, *TICKERS]:
             p_cnt = conn.execute(
                 "SELECT COUNT(*) AS c FROM prices WHERE ticker = ?", (ticker,)
             ).fetchone()["c"]

@@ -58,14 +58,14 @@ def fetch_all_social() -> dict[str, int]:
                     if dt.tzinfo is None:
                         dt = dt.replace(tzinfo=UTC)
                     pub_at = dt.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-                except Exception:
+                except (ValueError, TypeError):
                     pub_at = utc_now_iso()
 
                 text = f"{title}\n\n{summary}".strip()
                 if len(text) < 20:
                     continue
                 matched = _match_tickers(text)
-                targets = matched if matched else ["MARKET"]
+                targets = matched or ["MARKET"]
                 with get_conn() as conn:
                     for t in targets:
                         _, is_new = upsert_document(
@@ -85,7 +85,7 @@ def fetch_all_social() -> dict[str, int]:
                             added += 1
             counts[name] = added
             total += added
-        except Exception as exc:
+        except (OSError, ValueError, KeyError, RuntimeError) as exc:
             counts[name] = 0
             errors.append(f"{name}: {exc}")
 

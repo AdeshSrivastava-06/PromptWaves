@@ -33,7 +33,7 @@ def _parse_rss_date(entry: dict) -> str:
                 if dt.tzinfo is None:
                     dt = dt.replace(tzinfo=UTC)
                 return dt.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-            except Exception:
+            except (ValueError, TypeError):
                 logger.debug("Failed parsing news RSS date", exc_info=True)
     return utc_now_iso()
 
@@ -124,7 +124,7 @@ def fetch_all_news() -> dict[str, int]:
                 link = str(entry.get("link") or feed_url).strip()
                 pub_at = _parse_rss_date(entry)
                 matched = _match_tickers(f"{title} {summary}")
-                target_tickers = matched if matched else ["MARKET"]
+                target_tickers = matched or ["MARKET"]
                 body = _fetch_article_body(session, link) if matched else ""
                 full_text = f"{title}\n\n{summary}\n\n{body}".strip()
                 if len(full_text) < 20:
@@ -148,7 +148,7 @@ def fetch_all_news() -> dict[str, int]:
                             feed_count += 1
             counts[feed_name] = feed_count
             total_rss += feed_count
-        except Exception as exc:
+        except (OSError, ValueError, KeyError, RuntimeError) as exc:
             counts[feed_name] = 0
             errors.append(f"{feed_name}: {exc}")
 
@@ -158,7 +158,7 @@ def fetch_all_news() -> dict[str, int]:
             n = fetch_news_for_ticker(ticker, max_items=6)
             counts[f"GNews:{ticker}"] = n
             gnews_total += n
-        except Exception as exc:
+        except (OSError, ValueError, KeyError, RuntimeError) as exc:
             counts[f"GNews:{ticker}"] = 0
             errors.append(f"GNews {ticker}: {exc}")
 

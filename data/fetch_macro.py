@@ -34,7 +34,7 @@ def _parse_date(entry: dict) -> str:
                 if dt.tzinfo is None:
                     dt = dt.replace(tzinfo=UTC)
                 return dt.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-            except Exception:
+            except (ValueError, TypeError):
                 logger.debug("Failed parsing macro RSS date", exc_info=True)
     return utc_now_iso()
 
@@ -88,7 +88,7 @@ def fetch_all_macro() -> dict[str, int]:
                         n_added += 1
             counts[name] = n_added
             total += n_added
-        except Exception as exc:
+        except (OSError, ValueError, KeyError, RuntimeError) as exc:
             counts[name] = 0
             errors.append(f"{name}: {exc}")
 

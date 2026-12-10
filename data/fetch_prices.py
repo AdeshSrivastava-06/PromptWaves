@@ -74,7 +74,7 @@ def fetch_fundamentals_for_ticker(ticker: str) -> int:
 
     try:
         info = t_obj.info or {}
-    except Exception:
+    except (OSError, ValueError, KeyError, RuntimeError):
         info = {}
 
     if info:
@@ -149,7 +149,7 @@ def fetch_fundamentals_for_ticker(ticker: str) -> int:
                 )
                 if is_new:
                     inserted += 1
-        except Exception as exc:
+        except (OSError, ValueError, KeyError, RuntimeError) as exc:
             logger.debug("Statement %s failed for %s: %s", stmt_name, ticker, exc)
 
     return inserted
@@ -163,13 +163,13 @@ def fetch_all_prices_and_fundamentals(period: str = "3y") -> dict[str, int]:
     total_price_rows = 0
     total_fund_docs = 0
 
-    all_symbols = [BENCHMARK_TICKER] + TICKERS
+    all_symbols = [BENCHMARK_TICKER, *TICKERS]
     for sym in all_symbols:
         try:
             n = fetch_prices_for_ticker(sym, period=period)
             counts[f"price:{sym}"] = n
             total_price_rows += n
-        except Exception as exc:
+        except (OSError, ValueError, KeyError, RuntimeError) as exc:
             counts[f"price:{sym}"] = 0
             price_errors.append(f"{sym}: {exc}")
 
@@ -178,7 +178,7 @@ def fetch_all_prices_and_fundamentals(period: str = "3y") -> dict[str, int]:
             n = fetch_fundamentals_for_ticker(sym)
             counts[f"fundamentals:{sym}"] = n
             total_fund_docs += n
-        except Exception as exc:
+        except (OSError, ValueError, KeyError, RuntimeError) as exc:
             counts[f"fundamentals:{sym}"] = 0
             fund_errors.append(f"{sym}: {exc}")
 

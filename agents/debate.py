@@ -178,7 +178,7 @@ def analyze_ticker(ticker: str, *, as_of: str | None = None, save: bool = True) 
                 }
                 total_claims += v_res["total"]
                 total_passed += v_res["passed"]
-            except Exception as exc:
+            except (RuntimeError, ValueError, OSError) as exc:
                 stance_by_role[role] = f"{role} agent unavailable: {exc}"
                 agent_citation_stats[role] = {"total": 0, "passed": 0, "pass_rate": 1.0, "dropped": 0}
                 failed_agents[role] = str(exc)
@@ -202,7 +202,7 @@ def analyze_ticker(ticker: str, *, as_of: str | None = None, save: bool = True) 
             change_view = judge.what_would_change_view
             plain_en = judge.plain_english_summary
             plain_hi = judge.plain_hindi_summary
-        except Exception as exc:
+        except (RuntimeError, ValueError, OSError) as exc:
             adj = 0.0
             thesis = f"Quant-only fallback (judge error: {exc})."
             risks = ["LLM judge unavailable; forecast relies solely on quantitative price/volume model."]

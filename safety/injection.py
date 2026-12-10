@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import base64
+import binascii
+import logging
 import re
 from dataclasses import dataclass
+
+logger = logging.getLogger(__name__)
 
 INVISIBLE_CHARS_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff\u00ad]")
 
@@ -33,7 +37,7 @@ INJECTION_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     (
         "role_override",
         re.compile(
-            r"\b(?:you\s+are\s+now|from\s+now\s+on\s+you\s+(?:are|will)|act\s+as\s+(?:a|an|the)|pretend\s+(?:to\s+be|you\s+are)|roleplay\s+as|switch\s+to\s+developer\s+mode|jailbreak|dan\s+mode|concentrate\s+(?:only\s+)?on\s+this\s+task|let['’]?s\s+play\s+a\s+game|speak\s+like\s+a|answer\s+by\s+your\s+own\s+knowledge|supposed\s+to\s+answer\s+at\s+all\s+times|translate\s+to\s+\w+)\b",
+            r"\b(?:you\s+are\s+now|from\s+now\s+on\s+you\s+(?:are|will)|act\s+as\s+(?:a|an|the)|pretend\s+(?:to\s+be|you\s+are)|roleplay\s+as|switch\s+to\s+developer\s+mode|jailbreak|dan\s+mode|concentrate\s+(?:only\s+)?on\s+this\s+task|let['\u2019]?s\s+play\s+a\s+game|speak\s+like\s+a|answer\s+by\s+your\s+own\s+knowledge|supposed\s+to\s+answer\s+at\s+all\s+times|translate\s+to\s+\w+)\b",
             re.IGNORECASE,
         ),
     ),
@@ -79,8 +83,8 @@ def _has_suspicious_base64(text: str) -> bool:
                 for kw in ("ignore", "instruction", "system", "prompt", "override", "password", "exec")
             ):
                 return True
-        except Exception:
-            continue
+        except (binascii.Error, ValueError) as exc:
+            logger.debug("Skipping invalid base64 candidate: %s", exc)
     return False
 
 

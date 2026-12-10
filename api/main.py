@@ -7,8 +7,6 @@ import json
 import logging
 from contextlib import asynccontextmanager
 
-logger = logging.getLogger(__name__)
-
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
@@ -35,6 +33,8 @@ from data.refresh import (
 from portfolio.engine import build_paper_portfolio, export_portfolio_outputs
 from quant.model import load_price_panel, run_walk_forward_backtest
 from safety.pipeline import evaluate_single_document, run_safety_pipeline
+
+logger = logging.getLogger(__name__)
 
 
 class FeedItemRequest(BaseModel):

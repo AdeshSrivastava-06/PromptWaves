@@ -14,11 +14,11 @@ from core.db import get_conn
 
 def _iso_to_ts(iso_str: str) -> int:
     try:
-        dt = datetime.fromisoformat(iso_str.replace("Z", "+00:00"))
+        dt = datetime.fromisoformat(iso_str)
         if dt.tzinfo is None:
             dt = dt.replace(tzinfo=UTC)
         return int(dt.timestamp())
-    except Exception:
+    except ValueError:
         return 0
 
 
@@ -88,7 +88,7 @@ def index_documents(ticker: str | None = None, batch_size: int = 64) -> int:
     try:
         got = col.get(include=[])
         existing_ids = set(got.get("ids", []))
-    except Exception:
+    except (ValueError, RuntimeError, OSError):
         existing_ids = set()
 
     pending_ids: list[str] = []
@@ -180,7 +180,7 @@ def retrieve_passages(
 
     passages: list[dict] = []
     seen_doc_chunks: set[str] = set()
-    for cid, text, meta in zip(ids_out, docs_out, metas_out):
+    for cid, text, meta in zip(ids_out, docs_out, metas_out, strict=False):
         did = meta.get("doc_id", "")
         if did not in allowed_ids or cid in seen_doc_chunks:
             continue

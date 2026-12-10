@@ -94,7 +94,7 @@ def run_walk_forward_backtest(horizon_days: int = 20) -> dict:
         return {"brier_raw": 0.25, "brier_calibrated": 0.25, "baseline_brier": 0.25, "alpha": 1.0, "n_samples": 0}
 
     all_df = pd.concat(frames, ignore_index=True)
-    labeled = all_df.dropna(subset=FEATURE_COLS + ["target"]).sort_values("date").reset_index(drop=True)
+    labeled = all_df.dropna(subset=[*FEATURE_COLS, "target"]).sort_values("date").reset_index(drop=True)
     unique_dates = sorted(labeled["date"].unique())
     if len(unique_dates) < 120:
         return {"brier_raw": 0.25, "brier_calibrated": 0.25, "baseline_brier": 0.25, "alpha": 1.0, "n_samples": 0}
@@ -185,7 +185,7 @@ def predict_base_probability(ticker: str, as_of_date: str | None = None, horizon
         return {"base_prob": 0.5, "features": {}, "latest_price_date": None, "latest_close": None}
 
     all_df = pd.concat(frames, ignore_index=True)
-    train_df = all_df.dropna(subset=FEATURE_COLS + ["target"])
+    train_df = all_df.dropna(subset=[*FEATURE_COLS, "target"])
     if len(train_df) < 100:
         return {"base_prob": 0.5, "features": {}, "latest_price_date": None, "latest_close": None}
 

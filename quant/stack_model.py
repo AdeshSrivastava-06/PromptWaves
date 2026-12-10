@@ -249,7 +249,7 @@ def _evaluate_old_model_on_untouched(
     if not frames:
         return np.array([]), np.array([])
 
-    old_df = pd.concat(frames, ignore_index=True).dropna(subset=OLD_FEATURE_COLS + ["target"])
+    old_df = pd.concat(frames, ignore_index=True).dropna(subset=[*OLD_FEATURE_COLS, "target"])
     train_df = old_df[old_df["date"] <= train_cutoff_date]
     eval_df = old_df[old_df["date"].isin(eval_dates)]
     if len(train_df) < 50 or eval_df.empty:
@@ -272,7 +272,7 @@ def run_stack_experiment() -> dict:
     """Train OOF stacking + calibration, evaluate on untouched period, and write new outputs."""
     panel = load_quant_training_panel()
     full_df = build_cross_sectional_dataset(panel, horizon_days=HORIZON_DAYS)
-    labeled = full_df.dropna(subset=STACK_FEATURES + ["target"]).copy()
+    labeled = full_df.dropna(subset=[*STACK_FEATURES, "target"]).copy()
     unique_dates = sorted(labeled["date"].unique())
 
     purge_gap = HORIZON_DAYS + EMBARGO_DAYS

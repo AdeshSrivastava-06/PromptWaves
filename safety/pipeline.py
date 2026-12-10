@@ -78,7 +78,7 @@ def _check_price_volume_behavior(conn, ticker: str) -> tuple[bool, str]:
 def check_shock_corroboration(conn, row: dict) -> tuple[bool, str]:
     """Verify major shock claims via official source or >=2 trusted outlets + market move."""
     trust = float(row.get("trust_score") or 0.5)
-    if trust >= 0.90 or row.get("source_type") in ("filing", "macro") and trust >= 0.90:
+    if trust >= 0.90 or (row.get("source_type") in ("filing", "macro") and trust >= 0.90):
         return True, "Confirmed by official source"
 
     ticker = row["ticker"]
@@ -197,7 +197,7 @@ def evaluate_single_document(doc_id: str, *, use_llm: bool = True) -> dict:
                     (f"LLM verified: {verdict.reason}"[:400], doc_id),
                 )
                 return {"doc_id": doc_id, "status": "trusted", "layer": "llm_classifier", "reason": verdict.reason}
-            except Exception as exc:
+            except (RuntimeError, ValueError, OSError) as exc:
                 # If LLM is unavailable, fall back to source trust threshold
                 status = "trusted" if trust >= 0.60 else "quarantined"
                 reason = f"LLM unavailable ({exc}); trust_score={trust:.2f}"

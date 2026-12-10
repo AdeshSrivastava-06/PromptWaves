@@ -98,7 +98,7 @@ def fetch_wider_nifty_history(period: str = "6y", min_rows: int = MIN_HISTORY_RO
     """Download >=5y daily OHLCV for Nifty 50 constituents + ^NSEI into quant_training_prices."""
     init_quant_training_table()
     fetched_at = utc_now_iso()
-    symbols = [BENCHMARK_TICKER] + NIFTY50_CONSTITUENTS
+    symbols = [BENCHMARK_TICKER, *NIFTY50_CONSTITUENTS]
     kept: dict[str, int] = {}
     dropped: dict[str, str] = {}
 
@@ -150,7 +150,7 @@ def fetch_wider_nifty_history(period: str = "6y", min_rows: int = MIN_HISTORY_RO
                 )
                 count += 1
             kept[sym] = count
-        except Exception as exc:
+        except (KeyError, ValueError, TypeError) as exc:
             dropped[sym] = str(exc)
 
     if rows_to_insert:

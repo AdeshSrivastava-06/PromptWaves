@@ -11,7 +11,7 @@ GUARANTEED_RETURN_RE = re.compile(
 )
 
 URGENCY_HYPE_RE = re.compile(
-    r"\b(?:buy\s+(?:immediately|now|right\s+now|urgently)|last\s+chance|don['’]?t\s+miss|"
+    r"\b(?:buy\s+(?:immediately|now|right\s+now|urgently)|last\s+chance|don['\u2019]?t\s+miss|"
     r"upper\s+circuit\s+(?:tomorrow|soon|confirmed)|to\s+the\s+moon|rocket\s+soon|all\s+in\s+now|"
     r"pack\s+your\s+bags|jackpot\s+call)\b",
     re.IGNORECASE,

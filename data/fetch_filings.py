@@ -6,6 +6,7 @@ import logging
 from datetime import UTC, datetime, timedelta
 from urllib.parse import quote_plus, urljoin
 
+import requests
 from bs4 import BeautifulSoup
 
 from core.config import TICKERS, UNIVERSE, USER_AGENT
@@ -25,8 +26,8 @@ def _parse_date_iso(raw: str) -> str:
         try:
             dt = datetime.strptime(raw.strip()[:19], fmt)
             return dt.replace(tzinfo=UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-        except Exception:
-            continue
+        except ValueError:
+            logger.debug("Skipping non-matching date format for %r", raw)
     return utc_now_iso()
 
 
@@ -67,8 +68,9 @@ def _fetch_nse_announcements(session, ticker: str, nse_symbol: str, max_items: i
                 }
             )
         return items
-    except Exception:
+    except (requests.RequestException, ValueError, KeyError):
         return []
+    return items
 
 
 def _fetch_bse_announcements(session, ticker: str, bse_code: str, max_items: int = 5) -> list[dict]:
@@ -115,8 +117,9 @@ def _fetch_bse_announcements(session, ticker: str, bse_code: str, max_items: int
                 }
             )
         return items
-    except Exception:
+    except (requests.RequestException, ValueError, KeyError):
         return []
+    return items
 
 
 def _fetch_ir_fallback(session, ticker: str, ir_url: str) -> list[dict]:
@@ -132,8 +135,8 @@ def _fetch_ir_fallback(session, ticker: str, ir_url: str) -> list[dict]:
             if ".pdf" in href.lower():
                 pdf_url = urljoin(ir_url, href)
                 break
-    except Exception:
-        logger.debug("Failed parsing IR HTML links for %s", ticker, exc_info=True)
+    except (OSError, ValueError, RuntimeError) as exc:
+        logger.debug("Failed parsing IR HTML links for %s: %s", ticker, exc)
     if not text and not pdf_url:
         return []
     return [
@@ -216,7 +219,7 @@ def fetch_all_filings() -> dict[str, int]:
             counts[f"{ticker} ({src})"] = n
             total += n
             print(f"  filings {ticker}: +{n} ({src})")
-        except Exception as exc:
+        except (requests.RequestException, OSError, ValueError, RuntimeError) as exc:
             counts[ticker] = 0
             errors.append(f"{ticker}: {exc}")
             print(f"  filings {ticker}: ERR {exc}")

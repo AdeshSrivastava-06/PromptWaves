@@ -6,6 +6,7 @@ import hashlib
 import json
 import logging
 import re
+import sqlite3
 import threading
 import time
 from typing import Any, Literal, TypeVar
@@ -88,7 +89,7 @@ def _log_call(
                 """,
                 (provider, model, prompt_tokens, completion_tokens, int(cached), status, error_message[:400], utc_now_iso()),
             )
-    except Exception:
+    except sqlite3.Error:
         logger.debug("Unable to persist LLM call log", exc_info=True)
 
 
@@ -161,7 +162,7 @@ def initialize_model_catalog(*, force: bool = False) -> dict[str, dict[str, str]
                     )
                     _MODELS[provider][tier] = replacement
                     logger.warning("Configured %s %s model %s is unavailable; using %s", provider, tier, configured, replacement)
-            except Exception as exc:
+            except (requests.RequestException, ValueError, KeyError, RuntimeError) as exc:
                 logger.warning("Could not validate %s model catalog; retaining configured models: %s", provider, exc)
         _MODEL_CATALOG_READY = True
         return {provider: models.copy() for provider, models in _MODELS.items()}
@@ -243,7 +244,7 @@ def llm_health() -> dict[str, dict[str, Any]]:
                     "last_success": success["created_at"] if success else None,
                     "last_error": error["error_message"] if error else None,
                 }
-    except Exception:
+    except sqlite3.Error:
         for provider in ("groq", "gemini"):
             result[provider] = {
                 "configured": bool(GROQ_API_KEY if provider == "groq" else GEMINI_API_KEY),
@@ -300,7 +301,7 @@ def call_llm(
                 _log_call(provider, model, p_tok, c_tok, False, "ok")
                 logger.info("LLM call succeeded with %s/%s", provider, model)
                 return parsed
-            except Exception as exc:
+            except (RuntimeError, ValueError, OSError, ValidationError, json.JSONDecodeError) as exc:
                 last_error = f"{provider}/{model}: {exc}"
                 code = _status_code(exc)
                 status = "validation_error" if isinstance(exc, (ValidationError, json.JSONDecodeError, EmptyLLMOutput)) else "error"

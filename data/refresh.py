@@ -10,8 +10,6 @@ import logging
 import shutil
 from datetime import UTC, datetime
 
-logger = logging.getLogger(__name__)
-
 from core.config import (
     BENCHMARK_TICKER,
     DB_PATH,
@@ -24,13 +22,15 @@ from data.fetch_macro import fetch_all_macro
 from data.fetch_news import fetch_all_news, fetch_news_for_ticker
 from data.fetch_prices import fetch_all_prices_and_fundamentals, fetch_prices_for_ticker
 
+logger = logging.getLogger(__name__)
+
 
 def _parse_iso(ts: str | None) -> datetime | None:
     if not ts:
         return None
     try:
-        return datetime.fromisoformat(ts.replace("Z", "+00:00"))
-    except Exception:
+        return datetime.fromisoformat(ts)
+    except ValueError:
         return None
 
 
@@ -100,7 +100,7 @@ def ensure_fresh_data(ticker: str) -> dict:
             refreshed_prices = (n_bench > 0 or n_tick > 0)
             if not refreshed_prices:
                 used_fallback = True
-        except Exception as exc:
+        except (OSError, RuntimeError, ValueError) as exc:
             used_fallback = True
             errors.append(f"price refresh failed: {exc}")
 
@@ -108,7 +108,7 @@ def ensure_fresh_data(ticker: str) -> dict:
         try:
             fetch_news_for_ticker(ticker, max_items=6)
             refreshed_news = True
-        except Exception as exc:
+        except (OSError, RuntimeError, ValueError) as exc:
             used_fallback = True
             errors.append(f"news refresh failed: {exc}")
 
