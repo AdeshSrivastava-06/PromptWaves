@@ -76,81 +76,73 @@ def build_features_for_ticker(
     return merged.reset_index(drop=True)
 
 
-def run_walk_forward_backtest(horizon_days: int = 20) -> dict:
-    """Walk-forward training, Brier score vs 0.50 baseline, and shrinkage calibration."""
-    panel = load_price_panel()
-    if panel.empty:
-        return {"brier_raw": 0.25, "brier_calibrated": 0.25, "baseline_brier": 0.25, "alpha": 1.0, "n_samples": 0}
-
+def _build_universe_frames(panel: pd.DataFrame, horizon_days: int) -> list[pd.DataFrame]:
     df_bench = panel[panel["ticker"] == BENCHMARK_TICKER]
     frames = []
     for t in TICKERS:
-        df_t = panel[panel["ticker"] == t]
-        feat = build_features_for_ticker(df_t, df_bench, t, horizon_days=horizon_days)
+        feat = build_features_for_ticker(panel[panel["ticker"] == t], df_bench, t, horizon_days=horizon_days)
         if not feat.empty:
             frames.append(feat)
+    return frames
 
+
+def _tune_shrinkage_alpha(p_arr: np.ndarray, y_arr: np.ndarray) -> float:
+    split = len(p_arr) // 2
+    if split < 30:
+        return 1.0
+    best_alpha, best_b = 1.0, 999.0
+    for a in np.linspace(0.3, 1.0, 15):
+        p_cal = 0.5 + a * (p_arr[:split] - 0.5)
+        b = float(np.mean((p_cal - y_arr[:split]) ** 2))
+        if b < best_b:
+            best_b = b
+            best_alpha = float(a)
+    return best_alpha
+
+
+def run_walk_forward_backtest(horizon_days: int = 20) -> dict:
+    """Walk-forward training, Brier score vs 0.50 baseline, and shrinkage calibration."""
+    empty = {"brier_raw": 0.25, "brier_calibrated": 0.25, "baseline_brier": 0.25, "alpha": 1.0, "n_samples": 0}
+    panel = load_price_panel()
+    if panel.empty:
+        return empty
+
+    frames = _build_universe_frames(panel, horizon_days)
     if not frames:
-        return {"brier_raw": 0.25, "brier_calibrated": 0.25, "baseline_brier": 0.25, "alpha": 1.0, "n_samples": 0}
+        return empty
 
     all_df = pd.concat(frames, ignore_index=True)
     labeled = all_df.dropna(subset=[*FEATURE_COLS, "target"]).sort_values("date").reset_index(drop=True)
     unique_dates = sorted(labeled["date"].unique())
     if len(unique_dates) < 120:
-        return {"brier_raw": 0.25, "brier_calibrated": 0.25, "baseline_brier": 0.25, "alpha": 1.0, "n_samples": 0}
+        return empty
 
     preds: list[float] = []
     actuals: list[float] = []
-
     min_train_idx = max(80, len(unique_dates) // 3)
     for idx in range(min_train_idx, len(unique_dates), 5):
-        eval_date = unique_dates[idx]
-        # Strict purge gap of horizon_days so no label leakage occurs
         cutoff_idx = max(0, idx - horizon_days)
-        train_cutoff = unique_dates[cutoff_idx]
-        train_df = labeled[labeled["date"] <= train_cutoff]
-        test_df = labeled[labeled["date"] == eval_date]
+        train_df = labeled[labeled["date"] <= unique_dates[cutoff_idx]]
+        test_df = labeled[labeled["date"] == unique_dates[idx]]
         if len(train_df) < 100 or test_df.empty:
             continue
-
         scaler = StandardScaler()
-        X_tr = scaler.fit_transform(train_df[FEATURE_COLS].values)
-        y_tr = train_df["target"].values.astype(int)
-        X_te = scaler.transform(test_df[FEATURE_COLS].values)
-
         clf = LogisticRegression(C=0.3, max_iter=1000)
-        clf.fit(X_tr, y_tr)
-        p_te = clf.predict_proba(X_te)[:, 1]
+        clf.fit(scaler.fit_transform(train_df[FEATURE_COLS].values), train_df["target"].values.astype(int))
+        p_te = clf.predict_proba(scaler.transform(test_df[FEATURE_COLS].values))[:, 1]
         preds.extend(p_te.tolist())
         actuals.extend(test_df["target"].values.tolist())
 
     if not preds:
-        return {"brier_raw": 0.25, "brier_calibrated": 0.25, "baseline_brier": 0.25, "alpha": 1.0, "n_samples": 0}
+        return empty
 
-    p_arr = np.array(preds)
-    y_arr = np.array(actuals)
-    brier_raw = float(np.mean((p_arr - y_arr) ** 2))
-    baseline_brier = float(np.mean((0.5 - y_arr) ** 2))
-
-    # Simple shrinkage calibration toward 0.50 evaluated on first half -> applied to second half
-    split = len(p_arr) // 2
-    best_alpha = 1.0
-    if split >= 30:
-        best_b = 999.0
-        for a in np.linspace(0.3, 1.0, 15):
-            p_cal = 0.5 + a * (p_arr[:split] - 0.5)
-            b = float(np.mean((p_cal - y_arr[:split]) ** 2))
-            if b < best_b:
-                best_b = b
-                best_alpha = float(a)
-
+    p_arr, y_arr = np.array(preds), np.array(actuals)
+    best_alpha = _tune_shrinkage_alpha(p_arr, y_arr)
     p_cal_all = np.clip(0.5 + best_alpha * (p_arr - 0.5), 0.05, 0.95)
-    brier_cal = float(np.mean((p_cal_all - y_arr) ** 2))
-
     return {
-        "brier_raw": round(brier_raw, 4),
-        "brier_calibrated": round(brier_cal, 4),
-        "baseline_brier": round(baseline_brier, 4),
+        "brier_raw": round(float(np.mean((p_arr - y_arr) ** 2)), 4),
+        "brier_calibrated": round(float(np.mean((p_cal_all - y_arr) ** 2)), 4),
+        "baseline_brier": round(float(np.mean((0.5 - y_arr) ** 2)), 4),
         "alpha": round(best_alpha, 2),
         "n_samples": len(p_arr),
     }
@@ -158,45 +150,29 @@ def run_walk_forward_backtest(horizon_days: int = 20) -> dict:
 
 def predict_base_probability(ticker: str, as_of_date: str | None = None, horizon_days: int = 20) -> dict:
     """Predict calibrated 4-week Nifty-outperformance probability using only data <= as_of_date."""
+    empty = {"base_prob": 0.5, "features": {}, "latest_price_date": None, "latest_close": None}
     panel = load_price_panel()
     if panel.empty:
-        return {"base_prob": 0.5, "features": {}, "latest_price_date": None, "latest_close": None}
+        return empty
 
     if as_of_date:
-        cutoff = pd.to_datetime(as_of_date[:10])
-        panel = panel[panel["date"] <= cutoff]
+        panel = panel[panel["date"] <= pd.to_datetime(as_of_date[:10])]
 
-    df_bench = panel[panel["ticker"] == BENCHMARK_TICKER]
-    frames = []
-    target_latest = None
+    frames = _build_universe_frames(panel, horizon_days)
+    target_feat = next((f for f in frames if str(f["ticker"].iloc[0]) == ticker), None)
+    valid_feat = target_feat.dropna(subset=FEATURE_COLS) if target_feat is not None else pd.DataFrame()
+    if not frames or valid_feat.empty:
+        return empty
 
-    for t in TICKERS:
-        df_t = panel[panel["ticker"] == t]
-        feat = build_features_for_ticker(df_t, df_bench, t, horizon_days=horizon_days)
-        if feat.empty:
-            continue
-        frames.append(feat)
-        if t == ticker:
-            valid_feat = feat.dropna(subset=FEATURE_COLS)
-            if not valid_feat.empty:
-                target_latest = valid_feat.iloc[-1]
-
-    if not frames or target_latest is None:
-        return {"base_prob": 0.5, "features": {}, "latest_price_date": None, "latest_close": None}
-
-    all_df = pd.concat(frames, ignore_index=True)
-    train_df = all_df.dropna(subset=[*FEATURE_COLS, "target"])
+    target_latest = valid_feat.iloc[-1]
+    train_df = pd.concat(frames, ignore_index=True).dropna(subset=[*FEATURE_COLS, "target"])
     if len(train_df) < 100:
-        return {"base_prob": 0.5, "features": {}, "latest_price_date": None, "latest_close": None}
+        return empty
 
     scaler = StandardScaler()
-    X_tr = scaler.fit_transform(train_df[FEATURE_COLS].values)
-    y_tr = train_df["target"].values.astype(int)
     clf = LogisticRegression(C=0.3, max_iter=1000)
-    clf.fit(X_tr, y_tr)
-
-    X_now = scaler.transform(np.array([[float(target_latest[c]) for c in FEATURE_COLS]]))
-    p_raw = float(clf.predict_proba(X_now)[0, 1])
+    clf.fit(scaler.fit_transform(train_df[FEATURE_COLS].values), train_df["target"].values.astype(int))
+    p_raw = float(clf.predict_proba(scaler.transform(np.array([[float(target_latest[c]) for c in FEATURE_COLS]])))[0, 1])
 
     bt = run_walk_forward_backtest(horizon_days=horizon_days)
     alpha = bt.get("alpha", 0.75)
