@@ -173,10 +173,17 @@ def _call_groq(model: str, system: str, prompt: str, json_mode: bool) -> tuple[s
     client = Groq(api_key=GROQ_API_KEY)
     messages = ([{"role": "system", "content": system}] if system else [])
     messages.append({"role": "user", "content": prompt})
-    kwargs: dict[str, Any] = {"model": model, "messages": messages, "temperature": 0.0, "max_tokens": 1400}
+    kwargs: dict[str, Any] = {"model": model, "messages": messages, "temperature": 0.0, "max_tokens": 4096}
     if json_mode:
         kwargs["response_format"] = {"type": "json_object"}
-    resp = client.chat.completions.create(**kwargs)
+    try:
+        resp = client.chat.completions.create(**kwargs)
+    except Exception as exc:
+        if json_mode and "json_validate_failed" in str(exc):
+            kwargs.pop("response_format", None)
+            resp = client.chat.completions.create(**kwargs)
+        else:
+            raise
     text = resp.choices[0].message.content or ""
     usage = getattr(resp, "usage", None)
     return text, int(getattr(usage, "prompt_tokens", 0) or 0), int(getattr(usage, "completion_tokens", 0) or 0)
