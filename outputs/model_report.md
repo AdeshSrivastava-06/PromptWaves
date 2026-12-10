@@ -6,11 +6,12 @@
 
 ## Untouched Period Metrics (12-Stock App Universe, Apples-to-Apples)
 
-| Model | Brier Score | Log Loss | ROC AUC | Samples |
-| --- | ---: | ---: | ---: | ---: |
-| Naive 50% Baseline | 0.2500 | 0.6931 | 0.5000 | 2434 |
-| Old Quant Model (7-feat LogReg) | 0.2497 | 0.6925 | 0.5563 | 2434 |
-| New Purged Stack (platt) | 0.2506 | 0.6943 | 0.5224 | 2434 |
+| Model | Hit Rate | Brier Score | Log Loss | ROC AUC | Samples |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Naive 50% Baseline | 0.4486 | 0.2500 | 0.6931 | 0.5000 | 2434 |
+| Base-Rate Constant (`p=0.4486`) / Always-Underperform | 0.5514 | 0.2474 | 0.6879 | 0.5000 | 2434 |
+| Old Quant Model (7-feat LogReg) | 0.5111 | 0.2497 | 0.6925 | 0.5563 | 2434 |
+| New Purged Stack (platt) | -- | 0.2506 | 0.6943 | 0.5224 | 2434 |
 
 ## Untouched Period Metrics (All 49 Nifty 50 Stocks)
 - New Purged Stack: Brier=0.2501, Log Loss=0.6932, AUC=0.5006 (n=9936)
@@ -24,3 +25,4 @@
 
 ## Decision
 - Beats Old Model on untouched 12-stock Brier: **NO** (0.2506 vs 0.2497).
+- **Edge vs Base Rate**: Neither the old model (`Brier=0.2497`, `Log Loss=0.6925`, `Hit Rate=51.11%`) nor the new stack (`Brier=0.2506`, `Log Loss=0.6943`) beats the base-rate constant forecast (`p=0.4486`, `Brier=0.2474`, `Log Loss=0.6879`) or the always-underperform hit rate (`55.14%`) on this untouched period. The model has no proven statistical edge over the base rate.

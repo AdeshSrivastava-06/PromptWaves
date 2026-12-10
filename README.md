@@ -49,8 +49,8 @@ All data is stored in SQLite (`data/research.db`) with `doc_id`, `ticker`, `sour
 | **Fundamentals** | `yfinance` profile & financial statements | 60 text documents (5/stock) | Converted to structured text with `doc_id`s |
 | **Corporate Filings** | NSE Corporate Announcements API (+ BSE & IR fallbacks) | 39 filings across all 12 tickers | Attached PDFs extracted via `pypdf`/`pdfplumber` |
 | **Financial News** | Economic Times, Mint, Google News RSS | 116 articles | Moneycontrol & Business Standard RSS failed HTTP and were logged |
-| **Macro & Policy** | RBI Press Releases/Notifications RSS, SEBI RSS, CPI/MoSPI RSS | 44 documents | Official RBI/SEBI releases tagged `trust_score=0.95` |
-| **Social Sentiment** | Reddit RSS (`r/IndianStreetBets`, `r/IndiaInvestments`) | Skipped (rate-limited/unavailable) | Gracefully skipped and logged in `source_status` |
+| **Macro & Policy** | RBI Press Releases/Notifications RSS, SEBI RSS, CPI/MoSPI RSS | 44 documents (initial); `warning` on latest refresh | Official RBI/SEBI releases tagged `trust_score=0.95`; latest refresh logged `warning` |
+| **Social Sentiment** | Reddit RSS (`r/IndianStreetBets`, `r/IndiaInvestments`) | 0 documents (no data) | Returned no data (rate-limited/unavailable) and logged as `skipped` in `source_status` |
 
 Live freshness rules: on `/analyze/{ticker}` or `/rerun/{ticker}`, prices older than 15 minutes or news older than 30 minutes trigger a live refresh before analysis, alongside a 30-minute background refresh loop.
 
@@ -73,9 +73,10 @@ Live freshness rules: on `/analyze/{ticker}` or `/rerun/{ticker}`, prices older 
    - Walk-forward Brier score (`n=1,056`): **0.2520** (raw) -> **0.2499** (calibrated, shrinkage `alpha=0.30`) vs **0.2500** naive `0.50` baseline.
    - **Wider-Universe Stacking Experiment (`quant/stack_model.py`, `outputs/model_report.md`)**: Trained on 49 Nifty 50 stocks (6y daily `yfinance` history in `quant_training_prices`; `TATAMOTORS.NS` dropped with 0 rows) using 22 causal + cross-sectional rank features, purged walk-forward splits (`20d` embargo), OOF Logistic Regression stacking (`LR + RF + HistGB`), and Platt calibration. Evaluated on the final untouched period (`2026-01-13` to `2026-11-11`, `n=2,434` on the 12 app stocks):
      - Naive 50% Baseline: Brier **0.2500**, Log Loss **0.6931**, AUC **0.5000**
-     - Existing 7-feat LogReg: Brier **0.2497**, Log Loss **0.6925**, AUC **0.5563**
+     - Base-Rate Constant (`p=0.4486`) / Always-Underperform: Hit Rate **55.14%**, Brier **0.2474**, Log Loss **0.6879**
+     - Existing 7-feat LogReg: Hit Rate **51.11%**, Brier **0.2497**, Log Loss **0.6925**, AUC **0.5563**
      - New Purged Stack (Platt): Brier **0.2506**, Log Loss **0.6943**, AUC **0.5224** (All 49 stocks `n=9,936`: Brier **0.2501**, Log Loss **0.6932**, AUC **0.5006**)
-     - Because the new stack did **not** beat the existing model on the untouched period, the live app retains the existing 7-feature Logistic Regression model.
+     - **Honest conclusion**: Neither model beats the base-rate constant (`Brier=0.2474`, `Log Loss=0.6879`) or always-underperform (`55.14%` hit rate) on the untouched period; the model has no proven edge over the base rate, and the live app retains the simpler existing 7-feature Logistic Regression model.
 2. **Citation Faithfulness (`core/verifier.py`)**:
    - Plain-Python verifier checks normalized substring/minimal-fuzzy quote match in `doc_id` and verifies every number in the claim appears in the quote. Failed claims are dropped.
    - Unit tests and demo pipeline pass at **100%** citation verification enforcement.
