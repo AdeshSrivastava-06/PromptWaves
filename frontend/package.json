@@ -6,7 +6,10 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "lint": "eslint .",
+    "a11y": "node scripts/a11y-audit.mjs --strict --keyboard",
+    "lighthouse": "node scripts/run-lighthouse.mjs"
   },
   "dependencies": {
     "react": "^19.0.0",
@@ -14,7 +17,13 @@
     "recharts": "^2.15.0"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@vitejs/plugin-react": "^4.3.4",
+    "eslint": "^9.39.5",
+    "eslint-plugin-jsx-a11y": "^6.10.2",
+    "globals": "^17.15.0",
+    "lighthouse": "^13.8.0",
+    "playwright": "^1.65.2",
     "vite": "^6.0.0"
   }
 }

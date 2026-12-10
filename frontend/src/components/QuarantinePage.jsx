@@ -40,6 +40,7 @@ export default function QuarantinePage() {
           <select
             className="select"
             style={{ width: 200 }}
+            aria-label="Filter quarantine log by detection layer"
             value={filterLayer}
             onChange={(e) => setFilterLayer(e.target.value)}
           >
@@ -49,34 +50,34 @@ export default function QuarantinePage() {
               </option>
             ))}
           </select>
-          <button className="btn btn-secondary" onClick={load}>
+          <button type="button" className="btn btn-secondary" onClick={load}>
             Refresh
           </button>
         </div>
       </div>
 
-      {error && <div className="alert alert-err">{error}</div>}
+      {error && <div className="alert alert-err" role="alert">{error}</div>}
 
       <div className="panel">
         <div className="panel-header">
           <h2 className="panel-title">Blocked Items ({visible.length})</h2>
         </div>
         {loading ? (
-          <p>Loading quarantine log...</p>
+          <p aria-live="polite">Loading quarantine log...</p>
         ) : visible.length === 0 ? (
           <p>No quarantined items recorded.</p>
         ) : (
           <div className="table-wrap">
-            <table>
+            <table aria-label="Quarantined items">
               <thead>
                 <tr>
-                  <th>Ticker</th>
-                  <th>Source</th>
-                  <th>Type</th>
-                  <th>Title</th>
-                  <th>Layer</th>
-                  <th>Reason</th>
-                  <th>Quarantined At</th>
+                  <th scope="col">Ticker</th>
+                  <th scope="col">Source</th>
+                  <th scope="col">Type</th>
+                  <th scope="col">Title</th>
+                  <th scope="col">Layer</th>
+                  <th scope="col">Reason</th>
+                  <th scope="col">Quarantined At</th>
                 </tr>
               </thead>
               <tbody>

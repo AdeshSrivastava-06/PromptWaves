@@ -51,16 +51,16 @@ export default function StatusPage() {
             Live ingestion status, document counts, and fallback snapshot metadata.
           </p>
         </div>
-        <button className="btn btn-brown" onClick={handleRefreshAll} disabled={refreshing}>
+        <button type="button" className="btn btn-brown" onClick={handleRefreshAll} disabled={refreshing}>
           {refreshing ? "Refreshing Live Sources..." : "Refresh All Live Sources"}
         </button>
       </div>
 
-      {error && <div className="alert alert-err">{error}</div>}
-      {msg && <div className="alert">{msg}</div>}
+      {error && <div className="alert alert-err" role="alert">{error}</div>}
+      {msg && <div className="alert" aria-live="polite">{msg}</div>}
 
       {loading ? (
-        <p>Loading source health...</p>
+        <p aria-live="polite">Loading source health...</p>
       ) : status ? (
         <>
           <div className="kpi-grid">
@@ -124,14 +124,14 @@ export default function StatusPage() {
                 <h2 className="panel-title">Source Health</h2>
               </div>
               <div className="table-wrap">
-                <table>
+                <table aria-label="Data source health">
                   <thead>
                     <tr>
-                      <th>Source</th>
-                      <th>Status</th>
-                      <th className="num">Docs</th>
-                      <th>Last Success</th>
-                      <th>Error</th>
+                      <th scope="col">Source</th>
+                      <th scope="col">Status</th>
+                      <th scope="col" className="num">Docs</th>
+                      <th scope="col">Last Success</th>
+                      <th scope="col">Error</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -160,12 +160,12 @@ export default function StatusPage() {
                 <h2 className="panel-title">Documents by Type &amp; Safety Status</h2>
               </div>
               <div className="table-wrap">
-                <table>
+                <table aria-label="Documents by type and safety status">
                   <thead>
                     <tr>
-                      <th>Source Type</th>
-                      <th>Safety Status</th>
-                      <th className="num">Count</th>
+                      <th scope="col">Source Type</th>
+                      <th scope="col">Safety Status</th>
+                      <th scope="col" className="num">Count</th>
                     </tr>
                   </thead>
                   <tbody>

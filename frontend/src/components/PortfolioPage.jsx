@@ -32,8 +32,8 @@ export default function PortfolioPage() {
     load();
   }, []);
 
-  if (loading) return <p>Computing paper portfolio, backtest, and stress scenarios...</p>;
-  if (error) return <div className="alert alert-err">{error}</div>;
+  if (loading) return <p aria-live="polite">Computing paper portfolio, backtest, and stress scenarios...</p>;
+  if (error) return <div className="alert alert-err" role="alert">{error}</div>;
   if (!port) return null;
 
   const bt = port.backtest || {};
@@ -42,6 +42,16 @@ export default function PortfolioPage() {
   const ws = st.worst_sector || {};
   const curve = bt.equity_curve || [];
   const sectors = Object.entries(port.sector_allocation || {});
+  const firstPt = curve[0];
+  const lastPt = curve[curve.length - 1];
+  const equityChartLabel =
+    firstPt && lastPt
+      ? `Backtest equity curve from ${firstPt.date} to ${lastPt.date}. Paper Portfolio NAV moved from ${firstPt.portfolio_nav} to ${lastPt.portfolio_nav}; Nifty 50 NAV moved from ${firstPt.nifty_nav} to ${lastPt.nifty_nav}.`
+      : "Backtest equity curve chart.";
+  const drawdownChartLabel =
+    firstPt && lastPt
+      ? `Portfolio drawdown chart from ${firstPt.date} to ${lastPt.date}. Drawdown started at ${(firstPt.drawdown * 100).toFixed(2)}% and ended at ${(lastPt.drawdown * 100).toFixed(2)}%, with maximum drawdown ${(bt.max_drawdown * 100).toFixed(2)}%.`
+      : "Portfolio drawdown chart.";
 
   return (
     <div>
@@ -52,7 +62,7 @@ export default function PortfolioPage() {
             Plain-Python sizing from probability edge and 20d volatility: max 20% per stock, max 40% per sector, &gt;=10% cash buffer, 12% drawdown control.
           </p>
         </div>
-        <button className="btn btn-secondary" onClick={load}>
+        <button type="button" className="btn btn-secondary" onClick={load}>
           Recompute Portfolio
         </button>
       </div>
@@ -88,14 +98,14 @@ export default function PortfolioPage() {
             <h2 className="panel-title">Target Stock Weights</h2>
           </div>
           <div className="table-wrap">
-            <table>
+            <table aria-label="Target stock weights">
               <thead>
                 <tr>
-                  <th>Ticker</th>
-                  <th>Sector</th>
-                  <th className="num">Prob (%)</th>
-                  <th className="num">Vol 20d</th>
-                  <th className="num">Weight (%)</th>
+                  <th scope="col">Ticker</th>
+                  <th scope="col">Sector</th>
+                  <th scope="col" className="num">Prob (%)</th>
+                  <th scope="col" className="num">Vol 20d</th>
+                  <th scope="col" className="num">Weight (%)</th>
                 </tr>
               </thead>
               <tbody>
@@ -119,11 +129,11 @@ export default function PortfolioPage() {
               <h2 className="panel-title">Sector Allocation (Cap 40%)</h2>
             </div>
             <div className="table-wrap">
-              <table>
+              <table aria-label="Sector allocation">
                 <thead>
                   <tr>
-                    <th>Sector</th>
-                    <th className="num">Weight (%)</th>
+                    <th scope="col">Sector</th>
+                    <th scope="col" className="num">Weight (%)</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -147,11 +157,11 @@ export default function PortfolioPage() {
               <h2 className="panel-title">Stress Tests</h2>
             </div>
             <div className="table-wrap">
-              <table>
+              <table aria-label="Portfolio stress tests">
                 <thead>
                   <tr>
-                    <th>Scenario</th>
-                    <th className="num">Impact</th>
+                    <th scope="col">Scenario</th>
+                    <th scope="col" className="num">Impact</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -182,7 +192,7 @@ export default function PortfolioPage() {
             <div className="panel-header">
               <h2 className="panel-title">Backtest Equity Curve (Growth of 1.0 INR)</h2>
             </div>
-            <div style={{ width: "100%", height: 270 }}>
+            <div role="img" aria-label={equityChartLabel} style={{ width: "100%", height: 270 }}>
               <ResponsiveContainer>
                 <LineChart data={curve}>
                   <CartesianGrid stroke="#e6dfd7" strokeDasharray="3 3" />
@@ -194,13 +204,14 @@ export default function PortfolioPage() {
                 </LineChart>
               </ResponsiveContainer>
             </div>
+            <p className="sr-only">{equityChartLabel}</p>
           </div>
 
           <div className="panel">
             <div className="panel-header">
               <h2 className="panel-title">Portfolio Drawdown (%)</h2>
             </div>
-            <div style={{ width: "100%", height: 270 }}>
+            <div role="img" aria-label={drawdownChartLabel} style={{ width: "100%", height: 270 }}>
               <ResponsiveContainer>
                 <LineChart data={curve.map((c) => ({ ...c, dd_pct: Number((c.drawdown * 100).toFixed(2)) }))}>
                   <CartesianGrid stroke="#e6dfd7" strokeDasharray="3 3" />
@@ -211,6 +222,7 @@ export default function PortfolioPage() {
                 </LineChart>
               </ResponsiveContainer>
             </div>
+            <p className="sr-only">{drawdownChartLabel}</p>
           </div>
         </div>
       )}

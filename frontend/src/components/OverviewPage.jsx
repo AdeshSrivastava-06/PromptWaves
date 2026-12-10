@@ -55,10 +55,10 @@ export default function OverviewPage({ onSelectTicker }) {
           </p>
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          <button className="btn btn-secondary" onClick={load} disabled={loading || !!batchProgress}>
+          <button type="button" className="btn btn-secondary" onClick={load} disabled={loading || !!batchProgress}>
             Reload Table
           </button>
-          <button className="btn btn-brown" onClick={runAllAgents} disabled={loading || !!batchProgress}>
+          <button type="button" className="btn btn-brown" onClick={runAllAgents} disabled={loading || !!batchProgress}>
             {batchProgress
               ? `Running Agents (${batchProgress.current}/${batchProgress.total}: ${batchProgress.ticker})`
               : "Run AI Agents & Judge on All 12 Stocks"}
@@ -66,7 +66,7 @@ export default function OverviewPage({ onSelectTicker }) {
         </div>
       </div>
 
-      {error && <div className="alert alert-err">{error}</div>}
+      {error && <div className="alert alert-err" role="alert">{error}</div>}
 
       <div className="kpi-grid">
         <div className="kpi-card">
@@ -101,23 +101,23 @@ export default function OverviewPage({ onSelectTicker }) {
           </span>
         </div>
         {loading ? (
-          <p>Loading universe data...</p>
+          <p aria-live="polite">Loading universe data...</p>
         ) : (
           <div className="table-wrap">
-            <table>
+            <table aria-label="Nifty 50 universe forecasts">
               <thead>
                 <tr>
-                  <th>Ticker</th>
-                  <th>Company</th>
-                  <th>Sector</th>
-                  <th className="num">Close (INR)</th>
-                  <th>Price Date</th>
-                  <th>Direction (4W)</th>
-                  <th className="num">Prob (%)</th>
-                  <th className="num">Base / Adj</th>
-                  <th className="num">Cit. Pass</th>
-                  <th className="num">Docs</th>
-                  <th>Action</th>
+                  <th scope="col">Ticker</th>
+                  <th scope="col">Company</th>
+                  <th scope="col">Sector</th>
+                  <th scope="col" className="num">Close (INR)</th>
+                  <th scope="col">Price Date</th>
+                  <th scope="col">Direction (4W)</th>
+                  <th scope="col" className="num">Prob (%)</th>
+                  <th scope="col" className="num">Base / Adj</th>
+                  <th scope="col" className="num">Cit. Pass</th>
+                  <th scope="col" className="num">Docs</th>
+                  <th scope="col">Action</th>
                 </tr>
               </thead>
               <tbody>
@@ -153,6 +153,7 @@ export default function OverviewPage({ onSelectTicker }) {
                       <td className="num">{c.verified_docs}</td>
                       <td>
                         <button
+                          type="button"
                           className="btn btn-secondary"
                           style={{ padding: "4px 10px", fontSize: 12 }}
                           onClick={() => onSelectTicker(c.ticker)}

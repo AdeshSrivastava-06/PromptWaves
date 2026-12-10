@@ -185,6 +185,12 @@ export default function CompanyPage({ selectedTicker, onChangeTicker }) {
   const stances = debate.stances || {};
   const citStats = debate.citation_stats || {};
   const claims = forecast?.cited_claims || [];
+  const firstPrice = prices[0];
+  const lastPrice = prices[prices.length - 1];
+  const priceChartLabel =
+    firstPrice && lastPrice
+      ? `${selectedTicker} versus Nifty 50 rebased price chart from ${firstPrice.date} to ${lastPrice.date}. ${selectedTicker} moved from ${firstPrice.stock_rebased} to ${lastPrice.stock_rebased}; Nifty 50 moved from ${firstPrice.nifty_rebased} to ${lastPrice.nifty_rebased}.`
+      : `${selectedTicker} versus Nifty 50 rebased price chart.`;
 
   return (
     <div>
@@ -199,6 +205,8 @@ export default function CompanyPage({ selectedTicker, onChangeTicker }) {
         </div>
         <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
           <select
+            id="company-selector"
+            aria-label="Select company"
             className="select"
             style={{ width: 250 }}
             value={selectedTicker}
@@ -211,6 +219,7 @@ export default function CompanyPage({ selectedTicker, onChangeTicker }) {
             ))}
           </select>
           <button
+            type="button"
             className="btn btn-brown"
             onClick={handleRunAgents}
             disabled={runningAgents || loading}
@@ -220,10 +229,10 @@ export default function CompanyPage({ selectedTicker, onChangeTicker }) {
         </div>
       </div>
 
-      {error && <div className="alert alert-err">{error}</div>}
+      {error && <div id="company-error" className="alert alert-err" role="alert">{error}</div>}
 
       {loading ? (
-        <p>Loading company research...</p>
+        <p aria-live="polite">Loading company research...</p>
       ) : !forecast ? (
         <div className="panel">
           <p>
@@ -287,6 +296,7 @@ export default function CompanyPage({ selectedTicker, onChangeTicker }) {
                   type="button"
                   className={`btn ${isSpeaking ? "btn-brown" : "btn-secondary"}`}
                   style={{ padding: "4px 10px", fontSize: 12 }}
+                  aria-pressed={isSpeaking}
                   onClick={handleToggleVoice}
                   title="Listen to Judge summary and thesis"
                 >
@@ -314,8 +324,10 @@ export default function CompanyPage({ selectedTicker, onChangeTicker }) {
                   {isSpeaking ? "Stop Voice" : "Listen to Judge Brief"}
                 </button>
                 <button
+                  type="button"
                   className={`btn ${lang === "en" ? "btn-brown" : "btn-secondary"}`}
                   style={{ padding: "4px 10px", fontSize: 12 }}
+                  aria-pressed={lang === "en"}
                   onClick={() => {
                     stopSpeech();
                     setLang("en");
@@ -324,8 +336,10 @@ export default function CompanyPage({ selectedTicker, onChangeTicker }) {
                   English
                 </button>
                 <button
+                  type="button"
                   className={`btn ${lang === "hi" ? "btn-brown" : "btn-secondary"}`}
                   style={{ padding: "4px 10px", fontSize: 12 }}
+                  aria-pressed={lang === "hi"}
                   onClick={() => {
                     stopSpeech();
                     setLang("hi");
@@ -335,7 +349,7 @@ export default function CompanyPage({ selectedTicker, onChangeTicker }) {
                 </button>
               </div>
             </div>
-            <p style={{ margin: 0, fontSize: 14.5 }}>
+            <p lang={lang === "hi" ? "hi" : "en"} style={{ margin: 0, fontSize: 14.5 }}>
               {lang === "hi"
                 ? forecast.plain_hindi_summary || "Hindi summary unavailable."
                 : forecast.plain_english_summary || "Summary unavailable."}
@@ -350,7 +364,7 @@ export default function CompanyPage({ selectedTicker, onChangeTicker }) {
               <p style={{ marginTop: 0 }}>{forecast.thesis}</p>
               <div className="two-col" style={{ gap: 12 }}>
                 <div>
-                  <div className="kpi-label">Key Risks</div>
+                  <h3 className="kpi-label" style={{ margin: 0 }}>Key Risks</h3>
                   <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>
                     {(forecast.risks || []).map((r, i) => (
                       <li key={i}>{r}</li>
@@ -358,7 +372,7 @@ export default function CompanyPage({ selectedTicker, onChangeTicker }) {
                   </ul>
                 </div>
                 <div>
-                  <div className="kpi-label">What Would Change View</div>
+                  <h3 className="kpi-label" style={{ margin: 0 }}>What Would Change View</h3>
                   <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>
                     {(forecast.what_would_change_view || []).map((w, i) => (
                       <li key={i}>{w}</li>
@@ -373,18 +387,21 @@ export default function CompanyPage({ selectedTicker, onChangeTicker }) {
                 <h2 className="panel-title">{selectedTicker} vs Nifty 50 (Rebased = 100)</h2>
               </div>
               {prices.length > 0 ? (
-                <div style={{ width: "100%", height: 250 }}>
-                  <ResponsiveContainer>
-                    <LineChart data={prices}>
-                      <CartesianGrid stroke="#e6dfd7" strokeDasharray="3 3" />
-                      <XAxis dataKey="date" tick={{ fontSize: 11 }} minTickGap={45} />
-                      <YAxis tick={{ fontSize: 11 }} domain={["auto", "auto"]} />
-                      <Tooltip />
-                      <Line type="monotone" dataKey="stock_rebased" name={selectedTicker} stroke="#6b4423" strokeWidth={2} dot={false} />
-                      <Line type="monotone" dataKey="nifty_rebased" name="Nifty 50" stroke="#141210" strokeWidth={1.5} dot={false} />
-                    </LineChart>
-                  </ResponsiveContainer>
-                </div>
+                <>
+                  <div role="img" aria-label={priceChartLabel} style={{ width: "100%", height: 250 }}>
+                    <ResponsiveContainer>
+                      <LineChart data={prices}>
+                        <CartesianGrid stroke="#e6dfd7" strokeDasharray="3 3" />
+                        <XAxis dataKey="date" tick={{ fontSize: 11 }} minTickGap={45} />
+                        <YAxis tick={{ fontSize: 11 }} domain={["auto", "auto"]} />
+                        <Tooltip />
+                        <Line type="monotone" dataKey="stock_rebased" name={selectedTicker} stroke="#6b4423" strokeWidth={2} dot={false} />
+                        <Line type="monotone" dataKey="nifty_rebased" name="Nifty 50" stroke="#141210" strokeWidth={1.5} dot={false} />
+                      </LineChart>
+                    </ResponsiveContainer>
+                  </div>
+                  <p className="sr-only">{priceChartLabel}</p>
+                </>
               ) : (
                 <p>No price data from sources.</p>
               )}
@@ -462,8 +479,9 @@ export default function CompanyPage({ selectedTicker, onChangeTicker }) {
         <form onSubmit={handleFeedSubmit}>
           <div className="three-col">
             <div className="field">
-              <label>Headline / Title</label>
+              <label htmlFor="feed-title">Headline / Title</label>
               <input
+                id="feed-title"
                 className="input"
                 value={feedTitle}
                 onChange={(e) => setFeedTitle(e.target.value)}
@@ -471,8 +489,9 @@ export default function CompanyPage({ selectedTicker, onChangeTicker }) {
               />
             </div>
             <div className="field">
-              <label>Source Name</label>
+              <label htmlFor="feed-source">Source Name</label>
               <input
+                id="feed-source"
                 className="input"
                 value={feedSource}
                 onChange={(e) => setFeedSource(e.target.value)}
@@ -480,9 +499,11 @@ export default function CompanyPage({ selectedTicker, onChangeTicker }) {
               />
             </div>
             <div className="field">
-              <label>Affected Company</label>
+              <label htmlFor="feed-ticker">Affected Company</label>
               <select
+                id="feed-ticker"
                 className="select"
+                aria-describedby={feedPromptTicker ? "feed-ticker-error" : undefined}
                 value={feedTicker}
                 onChange={(e) => setFeedTicker(e.target.value)}
               >
@@ -496,15 +517,18 @@ export default function CompanyPage({ selectedTicker, onChangeTicker }) {
             </div>
           </div>
           {feedPromptTicker && (
-            <div className="alert alert-err">
+            <div id="feed-ticker-error" className="alert alert-err" role="alert">
               No company name was detected in the item text. Please choose an Affected Company above and submit again.
             </div>
           )}
           <div className="field">
-            <label>Article / Post / Document Text</label>
+            <label htmlFor="feed-text">Article / Post / Document Text</label>
             <textarea
+              id="feed-text"
               className="textarea"
               rows={4}
+              aria-required="true"
+              aria-describedby={error ? "company-error" : undefined}
               value={feedText}
               onChange={(e) => setFeedText(e.target.value)}
               placeholder="Paste any news headline, social post, or injection/manipulation test..."
@@ -516,7 +540,7 @@ export default function CompanyPage({ selectedTicker, onChangeTicker }) {
         </form>
 
         {rerunTrace && (
-          <div className="trace-box">
+          <div className="trace-box" aria-live="polite">
             <div className="kpi-label" style={{ color: "var(--brown-dark)", marginBottom: 8 }}>
               Live Re-run Step Trace ({rerunTrace.rerun.ticker})
             </div>

@@ -121,4 +121,12 @@ Live freshness rules: on `/analyze/{ticker}` or `/rerun/{ticker}`, prices older 
    ```bash
    python -m pytest -s -v tests/
    ```
+
+## Accessibility
+The React frontend (`frontend/`) is audited with `eslint-plugin-jsx-a11y`, Playwright + `@axe-core/playwright`, and Lighthouse:
+- **ESLint (`npm run lint`)**: `0` errors, `0` warnings.
+- **axe-core (`npm run a11y`)**: `0` violations across all 5 pages (Overview, Company Research, Paper Portfolio, Quarantine, Data Status), plus automated keyboard-only Tab and live-feed form checks.
+- **Lighthouse Accessibility (`npm run lighthouse`)**: `100/100` on `/`.
+See [docs/ACCESSIBILITY.md](docs/ACCESSIBILITY.md) for the full before/after report.
+
 See [DEPLOY.md](DEPLOY.md) for Docker, Render, and Hugging Face Spaces instructions.
