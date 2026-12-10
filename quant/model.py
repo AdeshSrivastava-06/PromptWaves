@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import gc
+import json
 
 import numpy as np
 import pandas as pd
@@ -10,7 +11,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.preprocessing import StandardScaler
 
 from core.config import BENCHMARK_TICKER, TICKERS
-from core.db import get_conn
+from core.db import get_conn, utc_now_iso
 
 FEATURE_COLS = [
     "ret_5d",
@@ -105,6 +106,16 @@ def _tune_shrinkage_alpha(p_arr: np.ndarray, y_arr: np.ndarray) -> float:
 def run_walk_forward_backtest(horizon_days: int = 20) -> dict:
     """Walk-forward training, Brier score vs 0.50 baseline, and shrinkage calibration."""
     empty = {"brier_raw": 0.25, "brier_calibrated": 0.25, "baseline_brier": 0.25, "alpha": 1.0, "n_samples": 0}
+    with get_conn() as conn:
+        sig = conn.execute("SELECT MAX(date) AS max_d, COUNT(*) AS cnt FROM prices").fetchone()
+        cache_key = f"wf_bt:v1:{horizon_days}:{sig['max_d'] if sig else ''}:{sig['cnt'] if sig else 0}"
+        cached = conn.execute("SELECT response_text FROM llm_cache WHERE cache_key = ?", (cache_key,)).fetchone()
+        if cached:
+            try:
+                return json.loads(cached["response_text"])
+            except (json.JSONDecodeError, TypeError):
+                pass
+
     panel = load_price_panel()
     if panel.empty:
         return empty
@@ -141,13 +152,23 @@ def run_walk_forward_backtest(horizon_days: int = 20) -> dict:
     p_arr, y_arr = np.array(preds), np.array(actuals)
     best_alpha = _tune_shrinkage_alpha(p_arr, y_arr)
     p_cal_all = np.clip(0.5 + best_alpha * (p_arr - 0.5), 0.05, 0.95)
-    return {
+    result = {
         "brier_raw": round(float(np.mean((p_arr - y_arr) ** 2)), 4),
         "brier_calibrated": round(float(np.mean((p_cal_all - y_arr) ** 2)), 4),
         "baseline_brier": round(float(np.mean((0.5 - y_arr) ** 2)), 4),
         "alpha": round(best_alpha, 2),
         "n_samples": len(p_arr),
     }
+    with get_conn() as conn:
+        conn.execute(
+            """
+            INSERT OR REPLACE INTO llm_cache (
+                cache_key, provider, model, response_text, prompt_tokens, completion_tokens, created_at
+            ) VALUES (?, 'quant', 'logreg_v1', ?, 0, 0, ?)
+            """,
+            (cache_key, json.dumps(result), utc_now_iso()),
+        )
+    return result
 
 
 def predict_base_probability(ticker: str, as_of_date: str | None = None, horizon_days: int = 20) -> dict:

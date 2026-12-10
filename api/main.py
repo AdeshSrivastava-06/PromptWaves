@@ -75,10 +75,12 @@ async def lifespan(app: FastAPI):
     restore_snapshot_if_needed()
     init_db()
     await asyncio.to_thread(initialize_model_catalog)
+    warm_task = asyncio.create_task(asyncio.to_thread(run_walk_forward_backtest))
     task = asyncio.create_task(_background_refresh_loop())
     try:
         yield
     finally:
+        warm_task.cancel()
         task.cancel()
 
 
