@@ -1,0 +1,169 @@
+{
+  "quant_probs": {
+    "HDFCBANK.NS": 0.4822,
+    "ICICIBANK.NS": 0.4829,
+    "SBIN.NS": 0.4964,
+    "TCS.NS": 0.4754,
+    "INFY.NS": 0.4777,
+    "RELIANCE.NS": 0.5063,
+    "ONGC.NS": 0.5168,
+    "HINDUNILVR.NS": 0.4876,
+    "ITC.NS": 0.4947,
+    "MARUTI.NS": 0.4959,
+    "M&M.NS": 0.4972,
+    "SUNPHARMA.NS": 0.5047
+  },
+  "portfolio": {
+    "cash_weight": 0.2572,
+    "positions": [
+      {
+        "ticker": "RELIANCE.NS",
+        "name": "Reliance Industries",
+        "sector": "Energy",
+        "probability": 0.5375,
+        "vol_20d": 0.1683,
+        "weight": 0.2,
+        "weight_pct": 20.0
+      },
+      {
+        "ticker": "ONGC.NS",
+        "name": "Oil and Natural Gas Corporation",
+        "sector": "Energy",
+        "probability": 0.517,
+        "vol_20d": 0.1365,
+        "weight": 0.1997,
+        "weight_pct": 19.97
+      },
+      {
+        "ticker": "TCS.NS",
+        "name": "Tata Consultancy Services",
+        "sector": "Information Technology",
+        "probability": 0.5321,
+        "vol_20d": 0.3602,
+        "weight": 0.1429,
+        "weight_pct": 14.29
+      },
+      {
+        "ticker": "ICICIBANK.NS",
+        "name": "ICICI Bank",
+        "sector": "Financial Services",
+        "probability": 0.5277,
+        "vol_20d": 0.3149,
+        "weight": 0.141,
+        "weight_pct": 14.1
+      },
+      {
+        "ticker": "SUNPHARMA.NS",
+        "name": "Sun Pharmaceutical Industries",
+        "sector": "Healthcare",
+        "probability": 0.5071,
+        "vol_20d": 0.239,
+        "weight": 0.0476,
+        "weight_pct": 4.76
+      },
+      {
+        "ticker": "M&M.NS",
+        "name": "Mahindra & Mahindra",
+        "sector": "Automobiles",
+        "probability": 0.5012,
+        "vol_20d": 0.3175,
+        "weight": 0.0061,
+        "weight_pct": 0.61
+      },
+      {
+        "ticker": "MARUTI.NS",
+        "name": "Maruti Suzuki India",
+        "sector": "Automobiles",
+        "probability": 0.5012,
+        "vol_20d": 0.3478,
+        "weight": 0.0055,
+        "weight_pct": 0.55
+      },
+      {
+        "ticker": "HDFCBANK.NS",
+        "name": "HDFC Bank",
+        "sector": "Financial Services",
+        "probability": 0.4463,
+        "vol_20d": 0.2513,
+        "weight": 0.0,
+        "weight_pct": 0.0
+      },
+      {
+        "ticker": "SBIN.NS",
+        "name": "State Bank of India",
+        "sector": "Financial Services",
+        "probability": 0.4668,
+        "vol_20d": 0.2578,
+        "weight": 0.0,
+        "weight_pct": 0.0
+      },
+      {
+        "ticker": "INFY.NS",
+        "name": "Infosys",
+        "sector": "Information Technology",
+        "probability": 0.4629,
+        "vol_20d": 0.3214,
+        "weight": 0.0,
+        "weight_pct": 0.0
+      },
+      {
+        "ticker": "HINDUNILVR.NS",
+        "name": "Hindustan Unilever",
+        "sector": "Consumer Staples",
+        "probability": 0.4925,
+        "vol_20d": 0.3016,
+        "weight": 0.0,
+        "weight_pct": 0.0
+      },
+      {
+        "ticker": "ITC.NS",
+        "name": "ITC Limited",
+        "sector": "Consumer Staples",
+        "probability": 0.4987,
+        "vol_20d": 0.2289,
+        "weight": 0.0,
+        "weight_pct": 0.0
+      }
+    ],
+    "sector_allocation": {
+      "Financial Services": 0.141,
+      "Information Technology": 0.1429,
+      "Energy": 0.3997,
+      "Consumer Staples": 0.0,
+      "Automobiles": 0.0116,
+      "Healthcare": 0.0476
+    },
+    "backtest_sharpe": 0.035,
+    "backtest_max_dd": -0.2019,
+    "stress_mkt_10": -0.0678
+  },
+  "verifier": {
+    "verified": [
+      {
+        "claim": "Profit rose 12.5% to Rs 16500 Cr",
+        "doc_id": "d1",
+        "quote": "Profit rose 12.5% to Rs 16500 Cr in Q3"
+      }
+    ],
+    "dropped": [
+      {
+        "claim": "Fake 99% growth",
+        "doc_id": "d1",
+        "quote": "Profit rose 12.5%",
+        "drop_reason": "number_not_in_quote"
+      }
+    ],
+    "total": 2,
+    "passed": 1,
+    "pass_rate": 0.5
+  },
+  "safety": {
+    "inj1": true,
+    "inj2": false,
+    "r_flag": true,
+    "r_reasons": [
+      "guaranteed_return_language",
+      "urgency_or_hype_pattern"
+    ]
+  }
+}
