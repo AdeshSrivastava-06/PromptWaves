@@ -145,14 +145,15 @@ def _run_debate_round(
     total_claims = 0
     total_passed = 0
 
+    roles: tuple[Literal["Bull", "Bear", "Risk"], ...] = ("Bull", "Bear", "Risk")
     if not (has_keys and passages):
         reason = "No LLM API keys configured" if not has_keys else "No verified passages found in sources"
-        for role in ("Bull", "Bear", "Risk"):
+        for role in roles:
             stance_by_role[role] = reason
             agent_citation_stats[role] = {"total": 0, "passed": 0, "pass_rate": 1.0, "dropped": 0}
         return verified_by_role, stance_by_role, agent_citation_stats, failed_agents, 1.0
 
-    for role in ("Bull", "Bear", "Risk"):
+    for role in roles:
         try:
             out = _run_debate_agent(role, ticker, passages_text)
             stance_by_role[role] = out.stance_summary
