@@ -90,7 +90,7 @@ def main() -> None:
                 title=row["title"],
                 published_at=now,
                 fetched_at=now,
-                text=row["text"][:1000] + " [live verification run]",
+                text=row["text"][:1000],
                 trust_score=0.70,
                 safety_status="pending",
             )
