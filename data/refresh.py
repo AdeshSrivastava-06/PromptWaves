@@ -6,8 +6,11 @@ Usage: python -m data.refresh
 from __future__ import annotations
 
 import json
+import logging
 import shutil
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+
+logger = logging.getLogger(__name__)
 
 from core.config import (
     BENCHMARK_TICKER,
@@ -37,7 +40,7 @@ def get_snapshot_info() -> dict:
         try:
             return json.loads(meta_file.read_text(encoding="utf-8"))
         except Exception:
-            pass
+            logger.debug("Failed reading snapshot metadata", exc_info=True)
     return {"snapshot_at": None}
 
 
@@ -56,7 +59,7 @@ def restore_snapshot_if_needed() -> bool:
 
 def check_freshness(ticker: str) -> dict:
     """Return age in minutes for prices and news of a ticker."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     with get_conn() as conn:
         p_row = conn.execute(
             "SELECT MAX(fetched_at) AS ts FROM prices WHERE ticker = ?", (ticker,)

@@ -35,8 +35,7 @@ def _enforce_limits(raw_scores: dict[str, float]) -> dict[str, float]:
     # Iterative cap enforcement
     for _ in range(10):
         for t in list(weights.keys()):
-            if weights[t] > MAX_POSITION_WEIGHT:
-                weights[t] = MAX_POSITION_WEIGHT
+            weights[t] = min(weights[t], MAX_POSITION_WEIGHT)
 
         sector_sums: dict[str, float] = {}
         for t, w in weights.items():

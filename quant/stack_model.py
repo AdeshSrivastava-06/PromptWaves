@@ -6,7 +6,7 @@ Usage: python -m quant.stack_model
 from __future__ import annotations
 
 import json
-from pathlib import Path
+from typing import Protocol
 
 import numpy as np
 import pandas as pd
@@ -18,7 +18,7 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
 from core.config import BENCHMARK_TICKER, OUTPUTS_DIR, TICKERS, UNIVERSE
-from core.db import get_conn, utc_now_iso
+from core.db import utc_now_iso
 from portfolio.engine import build_paper_portfolio
 from quant.model import FEATURE_COLS as OLD_FEATURE_COLS
 from quant.model import build_features_for_ticker as build_old_features
@@ -173,7 +173,12 @@ def purged_walk_forward_splits(
     return splits
 
 
-def _make_base_models() -> dict[str, object]:
+class ProbEstimator(Protocol):
+    def fit(self, X: np.ndarray, y: np.ndarray) -> object: ...
+    def predict_proba(self, X: np.ndarray) -> np.ndarray: ...
+
+
+def _make_base_models() -> dict[str, ProbEstimator]:
     return {
         "lr": Pipeline(
             [
@@ -224,7 +229,7 @@ def _metrics_dict(y_true: np.ndarray, probs: np.ndarray) -> dict:
         "brier": round(float(brier_score_loss(y_true, clipped)), 4),
         "log_loss": round(float(log_loss(y_true, clipped)), 4),
         "auc": round(auc, 4),
-        "n": int(len(y_true)),
+        "n": len(y_true),
     }
 
 

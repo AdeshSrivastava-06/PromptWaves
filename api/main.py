@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from contextlib import asynccontextmanager
+
+logger = logging.getLogger(__name__)
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -12,11 +15,23 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from agents.debate import analyze_ticker
-from core.config import BACKGROUND_REFRESH_MINUTES, BENCHMARK_TICKER, RISK_DISCLOSURE, ROOT_DIR, TICKERS, UNIVERSE
+from core.config import (
+    BACKGROUND_REFRESH_MINUTES,
+    BENCHMARK_TICKER,
+    RISK_DISCLOSURE,
+    ROOT_DIR,
+    TICKERS,
+    UNIVERSE,
+)
 from core.db import get_conn, init_db, upsert_document, utc_now_iso
 from core.llm_client import initialize_model_catalog, llm_health
 from core.retrieval import index_documents
-from data.refresh import ensure_fresh_data, get_snapshot_info, refresh_all, restore_snapshot_if_needed
+from data.refresh import (
+    ensure_fresh_data,
+    get_snapshot_info,
+    refresh_all,
+    restore_snapshot_if_needed,
+)
 from portfolio.engine import build_paper_portfolio, export_portfolio_outputs
 from quant.model import load_price_panel, run_walk_forward_backtest
 from safety.pipeline import evaluate_single_document, run_safety_pipeline
@@ -52,7 +67,7 @@ async def _background_refresh_loop() -> None:
             await asyncio.to_thread(run_safety_pipeline, use_llm=True, limit=50)
             await asyncio.to_thread(index_documents)
         except Exception:
-            pass
+            logger.debug("Background refresh loop failed", exc_info=True)
 
 
 @asynccontextmanager

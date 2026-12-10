@@ -3,16 +3,19 @@
 from __future__ import annotations
 
 import io
+import logging
 import time
 from urllib.parse import urlparse
 from urllib.robotparser import RobotFileParser
+
+logger = logging.getLogger(__name__)
 
 import pdfplumber
 import pypdf
 import requests
 from bs4 import BeautifulSoup
 
-from core.config import REQUEST_DELAY_SEC, REQUEST_TIMEOUT_SEC, USER_AGENT
+from core.config import REQUEST_DELAY_SEC, USER_AGENT
 
 _ROBOTS_CACHE: dict[str, RobotFileParser | None] = {}
 _LAST_REQUEST_TIME: dict[str, float] = {}
@@ -43,17 +46,17 @@ def is_allowed_by_robots(session: requests.Session, url: str) -> bool:
     parsed = urlparse(url)
     base = f"{parsed.scheme}://{parsed.netloc}"
     if base not in _ROBOTS_CACHE:
-        rp = RobotFileParser()
+        rp_parser = RobotFileParser()
         try:
             resp = session.get(f"{base}/robots.txt", timeout=5)
             if resp.status_code == 200:
-                rp.parse(resp.text.splitlines())
-                _ROBOTS_CACHE[base] = rp
+                rp_parser.parse(resp.text.splitlines())
+                _ROBOTS_CACHE[base] = rp_parser
             else:
                 _ROBOTS_CACHE[base] = None
         except Exception:
             _ROBOTS_CACHE[base] = None
-    rp = _ROBOTS_CACHE[base]
+    rp: RobotFileParser | None = _ROBOTS_CACHE[base]
     if rp is None:
         return True
     try:
@@ -120,7 +123,7 @@ def extract_pdf_text(pdf_bytes: bytes, max_pages: int = 12, max_chars: int = 150
             if extracted.strip():
                 text_parts.append(extracted.strip())
     except Exception:
-        pass
+        logger.debug("pypdf extraction failed", exc_info=True)
 
     joined = "\n".join(text_parts).strip()
     if len(joined) >= 200:
@@ -128,12 +131,12 @@ def extract_pdf_text(pdf_bytes: bytes, max_pages: int = 12, max_chars: int = 150
 
     try:
         with pdfplumber.open(io.BytesIO(pdf_bytes)) as pdf:
-            for page in pdf.pages[:max_pages]:
-                extracted = page.extract_text() or ""
+            for pdf_page in pdf.pages[:max_pages]:
+                extracted = pdf_page.extract_text() or ""
                 if extracted.strip():
                     text_parts.append(extracted.strip())
         joined = "\n".join(text_parts).strip()
     except Exception:
-        pass
+        logger.debug("pdfplumber extraction failed", exc_info=True)
 
     return joined[:max_chars]

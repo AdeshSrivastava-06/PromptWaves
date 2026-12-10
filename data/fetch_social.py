@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import timezone
+from datetime import UTC
 from email.utils import parsedate_to_datetime
 
 import feedparser
@@ -56,8 +56,8 @@ def fetch_all_social() -> dict[str, int]:
                 try:
                     dt = parsedate_to_datetime(pub_raw)
                     if dt.tzinfo is None:
-                        dt = dt.replace(tzinfo=timezone.utc)
-                    pub_at = dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+                        dt = dt.replace(tzinfo=UTC)
+                    pub_at = dt.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
                 except Exception:
                     pub_at = utc_now_iso()
 

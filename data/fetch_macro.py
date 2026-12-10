@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import timezone
+from datetime import UTC
 from email.utils import parsedate_to_datetime
 
 import feedparser
@@ -32,10 +32,10 @@ def _parse_date(entry: dict) -> str:
             try:
                 dt = parsedate_to_datetime(raw)
                 if dt.tzinfo is None:
-                    dt = dt.replace(tzinfo=timezone.utc)
-                return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+                    dt = dt.replace(tzinfo=UTC)
+                return dt.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
             except Exception:
-                pass
+                logger.debug("Failed parsing macro RSS date", exc_info=True)
     return utc_now_iso()
 
 

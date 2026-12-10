@@ -1,6 +1,12 @@
 """Tests for paper portfolio limits and stress engine."""
 
-from core.config import MAX_POSITION_WEIGHT, MAX_SECTOR_WEIGHT, MIN_CASH_BUFFER, TICKERS, UNIVERSE
+from core.config import (
+    MAX_POSITION_WEIGHT,
+    MAX_SECTOR_WEIGHT,
+    MIN_CASH_BUFFER,
+    TICKERS,
+    UNIVERSE,
+)
 from portfolio.engine import _enforce_limits, build_paper_portfolio
 
 

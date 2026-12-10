@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pandas as pd
 import yfinance as yf
@@ -68,7 +68,7 @@ def fetch_prices_for_ticker(ticker: str, period: str = "3y") -> int:
 def fetch_fundamentals_for_ticker(ticker: str) -> int:
     """Fetch company profile and financial statements from yfinance as text documents."""
     fetched_at = utc_now_iso()
-    published_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT00:00:00Z")
+    published_at = datetime.now(UTC).strftime("%Y-%m-%dT00:00:00Z")
     t_obj = yf.Ticker(ticker)
     inserted = 0
 

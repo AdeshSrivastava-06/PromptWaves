@@ -3,14 +3,19 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from urllib.parse import quote_plus, urljoin
 
 from bs4 import BeautifulSoup
 
 from core.config import TICKERS, UNIVERSE, USER_AGENT
 from core.db import get_conn, update_source_status, upsert_document, utc_now_iso
-from data.http_client import extract_html_text, extract_pdf_text, make_session, polite_get
+from data.http_client import (
+    extract_html_text,
+    extract_pdf_text,
+    make_session,
+    polite_get,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -19,7 +24,7 @@ def _parse_date_iso(raw: str) -> str:
     for fmt in ("%d-%b-%Y %H:%M:%S", "%d-%b-%Y", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d", "%d/%m/%Y"):
         try:
             dt = datetime.strptime(raw.strip()[:19], fmt)
-            return dt.replace(tzinfo=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            return dt.replace(tzinfo=UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
         except Exception:
             continue
     return utc_now_iso()
@@ -67,7 +72,7 @@ def _fetch_nse_announcements(session, ticker: str, nse_symbol: str, max_items: i
 
 
 def _fetch_bse_announcements(session, ticker: str, bse_code: str, max_items: int = 5) -> list[dict]:
-    today = datetime.now(timezone.utc)
+    today = datetime.now(UTC)
     prev = today - timedelta(days=90)
     url = (
         "https://api.bseindia.com/BseIndiaAPI/api/AnnSubCategoryGetData/w"
@@ -123,12 +128,12 @@ def _fetch_ir_fallback(session, ticker: str, ir_url: str) -> list[dict]:
     try:
         soup = BeautifulSoup(resp.text, "html.parser")
         for a in soup.find_all("a", href=True):
-            href = a["href"]
+            href = str(a["href"])
             if ".pdf" in href.lower():
                 pdf_url = urljoin(ir_url, href)
                 break
     except Exception:
-        pass
+        logger.debug("Failed parsing IR HTML links for %s", ticker, exc_info=True)
     if not text and not pdf_url:
         return []
     return [
