@@ -17,9 +17,9 @@ flowchart TD
     SAF -->|Quarantined| Q[(Quarantine Table)]
     SAF -->|Trusted| RET[BGE-small Local Embeddings + ChromaDB]
     DB --> QUANT[Plain-Python Walk-Forward Quant Model]
-    RET -->|Passages published <= as_of| DEB[Bull / Bear / Risk Agents - Groq 8B]
+    RET -->|Passages published <= as_of| DEB[Bull / Bear / Risk Agents - Groq small model]
     DEB --> VER[Plain-Python Citation & Numeric Verifier]
-    VER -->|Verified Claims Only| JDG[Judge Agent - Groq 70B, +/-10pp Bounded Adj]
+    VER -->|Verified Claims Only| JDG[Judge Agent - Groq large model, +/-10pp Bounded Adj]
     QUANT --> JDG
     JDG --> FC[Calibrated 4-Week Forecast + EN/HI Explainer]
     FC --> PORT[Plain-Python Paper Portfolio & Stress Tests]
@@ -57,11 +57,12 @@ Live freshness rules: on `/analyze/{ticker}` or `/rerun/{ticker}`, prices older 
 ---
 
 ## Models & Providers (Free Tier)
-- **Bulk / Debate / Safety Classifier**: Groq `llama-3.1-8b-instant` (temperature `0.0`)
-- **Judge & Plain-Language Explainer**: Groq `llama-3.3-70b-versatile` (temperature `0.0`)
-- **Automatic Fallback**: Gemini `gemini-3.5-flash-lite` (small) and `gemini-3.6-flash` (large)
+- **Bull / Bear / Risk Agents**: Groq `openai/gpt-oss-20b` (temperature `0.0`)
+- **Judge**: Groq `openai/gpt-oss-120b` (temperature `0.0`)
+- **Gemini Fallback**: `gemini-3.1-flash-lite` (small) and `gemini-3.8-flash` (large), selected from the live model list returned for the configured Gemini key on 2026-12-10.
+- **Model selection**: `core/model_config.json` is the single source of model IDs and replacement priorities. At API startup the client checks each key's live model catalog, switches unavailable configured IDs to an available replacement, and logs the selected IDs. Groq's model endpoint was intermittently blocked during the setup check; its configured defaults are the current Groq recommended replacements (`openai/gpt-oss-20b` and `openai/gpt-oss-120b`) and are validated again at runtime.
 - **Local Embeddings**: `BAAI/bge-small-en-v1.5` via `sentence-transformers` + `ChromaDB`
-- **LLM Client (`core/llm_client.py`)**: Provider fallback chain, retry with backoff, token-aware throttling, Pydantic JSON validation, persistent SQLite response cache, and call logging (`llm_logs`).
+- **LLM Client (`core/llm_client.py`)**: Groq primary with Gemini fallback and reverse fallback when Gemini is explicitly preferred, retry with backoff for 404/429/503, empty output and invalid JSON, token-aware throttling, Pydantic JSON validation, persistent SQLite response cache, provider call logging (`llm_logs`), and `/health/llm` status reporting.
 
 ---
 

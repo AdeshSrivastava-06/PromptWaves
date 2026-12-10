@@ -14,6 +14,7 @@ from pydantic import BaseModel
 from agents.debate import analyze_ticker
 from core.config import BACKGROUND_REFRESH_MINUTES, BENCHMARK_TICKER, RISK_DISCLOSURE, ROOT_DIR, TICKERS, UNIVERSE
 from core.db import get_conn, init_db, upsert_document, utc_now_iso
+from core.llm_client import initialize_model_catalog, llm_health
 from core.retrieval import index_documents
 from data.refresh import ensure_fresh_data, get_snapshot_info, refresh_all, restore_snapshot_if_needed
 from portfolio.engine import build_paper_portfolio, export_portfolio_outputs
@@ -58,6 +59,7 @@ async def _background_refresh_loop() -> None:
 async def lifespan(app: FastAPI):
     restore_snapshot_if_needed()
     init_db()
+    await asyncio.to_thread(initialize_model_catalog)
     task = asyncio.create_task(_background_refresh_loop())
     try:
         yield
@@ -85,6 +87,11 @@ def health() -> dict:
     return {"status": "ok", "timestamp": utc_now_iso(), "disclosure": RISK_DISCLOSURE}
 
 
+@app.get("/health/llm")
+def llm_health_endpoint() -> dict:
+    return {"providers": llm_health(), "timestamp": utc_now_iso()}
+
+
 @app.get("/status")
 def status() -> dict:
     restore_snapshot_if_needed()
@@ -107,6 +114,7 @@ def status() -> dict:
         "forecast_count": f_count,
         "price_rows": p_count,
         "snapshot": get_snapshot_info(),
+        "llm": llm_health(),
         "disclosure": RISK_DISCLOSURE,
     }
 

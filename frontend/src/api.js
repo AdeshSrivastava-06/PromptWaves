@@ -22,6 +22,7 @@ async function request(path, options = {}) {
 
 export const api = {
   health: () => request("/health"),
+  llmHealth: () => request("/health/llm"),
   overview: () => request("/overview"),
   status: () => request("/status"),
   getForecast: (ticker) => request(`/forecasts/${encodeURIComponent(ticker)}`),

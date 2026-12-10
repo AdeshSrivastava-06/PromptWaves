@@ -88,6 +88,36 @@ export default function StatusPage() {
             </div>
           </div>
 
+          <div className="panel" style={{ marginBottom: 18 }}>
+            <div className="panel-header">
+              <h2 className="panel-title">LLM Provider Health</h2>
+            </div>
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Provider</th>
+                    <th>Models in Use</th>
+                    <th>Last Success</th>
+                    <th>Last Error</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {Object.entries(status.llm || {}).map(([provider, info]) => (
+                    <tr key={provider}>
+                      <td className="mono">{provider}{info.configured ? "" : " (not configured)"}</td>
+                      <td className="mono" style={{ fontSize: 12 }}>
+                        Small: {info.models?.small || "—"}<br />Large: {info.models?.large || "—"}
+                      </td>
+                      <td className="mono">{(info.last_success || "Never").slice(0, 19)}</td>
+                      <td style={{ fontSize: 12, color: "var(--ink-muted)" }}>{info.last_error || "none"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
           <div className="two-col">
             <div className="panel">
               <div className="panel-header">

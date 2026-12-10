@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 from dotenv import load_dotenv
@@ -18,11 +19,10 @@ OUTPUTS_DIR = ROOT_DIR / "outputs"
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "").strip()
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 
-# Models (verified against official provider docs)
-GROQ_SMALL_MODEL = "llama-3.1-8b-instant"
-GROQ_LARGE_MODEL = "llama-3.3-70b-versatile"
-GEMINI_SMALL_MODEL = "gemini-3.5-flash-lite"
-GEMINI_LARGE_MODEL = "gemini-3.6-flash"
+MODEL_CONFIG_PATH = Path(__file__).with_name("model_config.json")
+with MODEL_CONFIG_PATH.open(encoding="utf-8") as model_config_file:
+    MODEL_CONFIG = json.load(model_config_file)
+
 EMBEDDING_MODEL = "BAAI/bge-small-en-v1.5"
 
 # Universe: 12 liquid Nifty 50 stocks across 6 sectors

@@ -11,13 +11,11 @@ from pydantic import BaseModel, Field
 from core.config import (
     GEMINI_API_KEY,
     GROQ_API_KEY,
-    GROQ_LARGE_MODEL,
-    GROQ_SMALL_MODEL,
     RISK_DISCLOSURE,
     UNIVERSE,
 )
 from core.db import get_conn, utc_now_iso
-from core.llm_client import call_llm
+from core.llm_client import call_llm, llm_health
 from core.retrieval import retrieve_passages
 from core.verifier import CitedClaim, verify_claims
 from quant.model import predict_base_probability
@@ -150,6 +148,7 @@ def analyze_ticker(ticker: str, *, as_of: str | None = None, save: bool = True) 
     verified_by_role: dict[str, list[dict]] = {"Bull": [], "Bear": [], "Risk": []}
     stance_by_role: dict[str, str] = {}
     agent_citation_stats: dict[str, dict] = {}
+    failed_agents: dict[str, str] = {}
     total_claims = 0
     total_passed = 0
 
@@ -182,6 +181,7 @@ def analyze_ticker(ticker: str, *, as_of: str | None = None, save: bool = True) 
             except Exception as exc:
                 stance_by_role[role] = f"{role} agent unavailable: {exc}"
                 agent_citation_stats[role] = {"total": 0, "passed": 0, "pass_rate": 1.0, "dropped": 0}
+                failed_agents[role] = str(exc)
     else:
         reason = "No LLM API keys configured" if not has_keys else "No verified passages found in sources"
         for role in ("Bull", "Bear", "Risk"):
@@ -238,7 +238,13 @@ def analyze_ticker(ticker: str, *, as_of: str | None = None, save: bool = True) 
         sort_keys=True,
     )
     input_hash = hashlib.sha256(input_sig.encode("utf-8")).hexdigest()[:16]
-    model_versions = f"quant=logreg_v1|small={GROQ_SMALL_MODEL}|large={GROQ_LARGE_MODEL}"
+    models_in_use = llm_health()
+    model_versions = (
+        f"quant=logreg_v1|groq_small={models_in_use['groq']['models']['small']}"
+        f"|groq_large={models_in_use['groq']['models']['large']}"
+        f"|gemini_small={models_in_use['gemini']['models']['small']}"
+        f"|gemini_large={models_in_use['gemini']['models']['large']}"
+    )
 
     result = {
         "ticker": ticker,
@@ -259,6 +265,7 @@ def analyze_ticker(ticker: str, *, as_of: str | None = None, save: bool = True) 
             "stances": stance_by_role,
             "verified_by_role": verified_by_role,
             "citation_stats": agent_citation_stats,
+            "failed_agents": failed_agents,
             "overall_citation_pass_rate": overall_pass_rate,
         },
         "risks": risks,
