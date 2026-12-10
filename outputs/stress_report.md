@@ -1,18 +1,18 @@
 # Paper Portfolio Stress & Backtest Report
 
 ## Allocation Summary
-- Cash Buffer: 13.34%
+- Cash Buffer: 25.72%
 - Max Stock Limit: 20% | Max Sector Limit: 40% | Max Drawdown Rule: 12%
 
 ## Real-Price Walk-Forward Backtest
-- Annualized Sharpe Ratio: 0.043
+- Annualized Sharpe Ratio: 0.039
 - Maximum Drawdown: -20.19%
-- Portfolio Total Return: -0.00%
-- Nifty 50 Total Return (same window): 15.53%
+- Portfolio Total Return: -0.10%
+- Nifty 50 Total Return (same window): 15.15%
 
 ## Stress Tests
-- Market Down 10% (beta-adjusted): -8.34%
-- Worst Sector Down 15% (Energy): -5.61%
-- Historical Drawdown Replay (2026-02-26 to 2026-03-30): Portfolio -7.58% vs Nifty 50 -12.41%
+- Market Down 10% (beta-adjusted): -6.78%
+- Worst Sector Down 15% (Energy): -6.00%
+- Historical Drawdown Replay (2026-02-26 to 2026-03-30): Portfolio -4.40% vs Nifty 50 -12.41%
 
 _Educational paper portfolio only. Not investment advice._
