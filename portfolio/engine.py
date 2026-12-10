@@ -22,33 +22,34 @@ from core.db import get_conn
 from quant.model import load_price_panel, predict_base_probability
 
 
+def _apply_sector_caps(weights: dict[str, float]) -> dict[str, float]:
+    sector_sums: dict[str, float] = {}
+    for t, w in weights.items():
+        sec = UNIVERSE[t]["sector"]
+        sector_sums[sec] = sector_sums.get(sec, 0.0) + w
+    for sec, s_sum in sector_sums.items():
+        if s_sum > MAX_SECTOR_WEIGHT and s_sum > 0:
+            scale = MAX_SECTOR_WEIGHT / s_sum
+            for t in weights:
+                if UNIVERSE[t]["sector"] == sec:
+                    weights[t] *= scale
+    return weights
+
+
 def _enforce_limits(raw_scores: dict[str, float]) -> dict[str, float]:
     """Normalize weights with <=20% stock, <=40% sector, >=10% cash buffer."""
     positive = {t: max(0.0, s) for t, s in raw_scores.items() if s > 0}
     total = sum(positive.values())
     if total <= 0:
-        return {t: 0.0 for t in raw_scores}
+        return dict.fromkeys(raw_scores, 0.0)
 
     max_invested = 1.0 - MIN_CASH_BUFFER
     weights = {t: (positive.get(t, 0.0) / total) * max_invested for t in raw_scores}
 
-    # Iterative cap enforcement
     for _ in range(10):
         for t in list(weights.keys()):
             weights[t] = min(weights[t], MAX_POSITION_WEIGHT)
-
-        sector_sums: dict[str, float] = {}
-        for t, w in weights.items():
-            sec = UNIVERSE[t]["sector"]
-            sector_sums[sec] = sector_sums.get(sec, 0.0) + w
-
-        for sec, s_sum in sector_sums.items():
-            if s_sum > MAX_SECTOR_WEIGHT and s_sum > 0:
-                scale = MAX_SECTOR_WEIGHT / s_sum
-                for t in weights:
-                    if UNIVERSE[t]["sector"] == sec:
-                        weights[t] *= scale
-
+        weights = _apply_sector_caps(weights)
         invested = sum(weights.values())
         if invested <= max_invested + 1e-9:
             break
@@ -127,53 +128,57 @@ def build_paper_portfolio(forecasts: list[dict] | None = None) -> dict:
     }
 
 
+def _rebalance_signal_weights(
+    piv: pd.DataFrame,
+    dt,
+    stock_cols: list[str],
+    port_nav: float,
+    peak_nav: float,
+) -> dict[str, float] | None:
+    hist = piv.loc[:dt].iloc[:-1]
+    if len(hist) < 60:
+        return None
+    r20_s = hist[stock_cols].iloc[-1] / hist[stock_cols].iloc[-21] - 1.0
+    r20_b = hist[BENCHMARK_TICKER].iloc[-1] / hist[BENCHMARK_TICKER].iloc[-21] - 1.0
+    vol20 = hist[stock_cols].pct_change().tail(20).std() * np.sqrt(252)
+    scores = {}
+    for t in stock_cols:
+        rel = float(r20_s[t] - r20_b)
+        v = float(vol20[t]) if pd.notna(vol20[t]) and vol20[t] > 0 else 0.25
+        scores[t] = max(0.0, rel) / max(v, 0.12)
+    weights = _enforce_limits(scores)
+    if (port_nav / peak_nav) - 1.0 <= -MAX_DRAWDOWN_LIMIT:
+        return {t: w * 0.5 for t, w in weights.items()}
+    return weights
+
+
 def run_portfolio_backtest() -> dict:
     """Backtest position/sector/drawdown-capped paper portfolio on real historical prices."""
+    empty = {"sharpe": 0.0, "max_drawdown": 0.0, "total_return": 0.0, "nifty_return": 0.0, "equity_curve": []}
     panel = load_price_panel()
     if panel.empty:
-        return {"sharpe": 0.0, "max_drawdown": 0.0, "total_return": 0.0, "nifty_return": 0.0, "equity_curve": []}
+        return empty
 
     piv = panel.pivot_table(index="date", columns="ticker", values="close").sort_index().ffill()
-    if BENCHMARK_TICKER not in piv.columns or len(piv) < 120:
-        return {"sharpe": 0.0, "max_drawdown": 0.0, "total_return": 0.0, "nifty_return": 0.0, "equity_curve": []}
+    stock_cols = [t for t in TICKERS if t in piv.columns]
+    if BENCHMARK_TICKER not in piv.columns or len(piv) < 120 or not stock_cols:
+        return empty
 
     rets = piv.pct_change().fillna(0.0)
-    stock_cols = [t for t in TICKERS if t in piv.columns]
-    if not stock_cols:
-        return {"sharpe": 0.0, "max_drawdown": 0.0, "total_return": 0.0, "nifty_return": 0.0, "equity_curve": []}
+    port_nav, nifty_nav, peak_nav = 1.0, 1.0, 1.0
+    current_weights = dict.fromkeys(stock_cols, 0.0)
+    curve, daily_port_rets = [], []
 
-    # Start after 60-day lookback window
-    dates = piv.index[60:]
-    port_nav = 1.0
-    nifty_nav = 1.0
-    peak_nav = 1.0
-    current_weights = {t: 0.0 for t in stock_cols}
-    curve = []
-    daily_port_rets = []
-
-    for i, dt in enumerate(dates):
+    for i, dt in enumerate(piv.index[60:]):
         if i % 5 == 0:
-            # Momentum + relative strength edge signal using only data up to t-1
-            hist = piv.loc[:dt].iloc[:-1]
-            if len(hist) >= 60:
-                r20_s = hist[stock_cols].iloc[-1] / hist[stock_cols].iloc[-21] - 1.0
-                r20_b = hist[BENCHMARK_TICKER].iloc[-1] / hist[BENCHMARK_TICKER].iloc[-21] - 1.0
-                vol20 = hist[stock_cols].pct_change().tail(20).std() * np.sqrt(252)
-                scores = {}
-                for t in stock_cols:
-                    rel = float(r20_s[t] - r20_b)
-                    v = float(vol20[t]) if pd.notna(vol20[t]) and vol20[t] > 0 else 0.25
-                    scores[t] = max(0.0, rel) / max(v, 0.12)
-                current_weights = _enforce_limits(scores)
-                # Max drawdown risk control: halve exposure if drawdown exceeds limit
-                dd_now = (port_nav / peak_nav) - 1.0
-                if dd_now <= -MAX_DRAWDOWN_LIMIT:
-                    current_weights = {t: w * 0.5 for t, w in current_weights.items()}
+            new_w = _rebalance_signal_weights(piv, dt, stock_cols, port_nav, peak_nav)
+            if new_w is not None:
+                current_weights = new_w
 
         day_ret = sum(current_weights.get(t, 0.0) * float(rets.loc[dt, t]) for t in stock_cols)
         nifty_day = float(rets.loc[dt, BENCHMARK_TICKER])
-        port_nav *= (1.0 + day_ret)
-        nifty_nav *= (1.0 + nifty_day)
+        port_nav *= 1.0 + day_ret
+        nifty_nav *= 1.0 + nifty_day
         peak_nav = max(peak_nav, port_nav)
         dd = (port_nav / peak_nav) - 1.0
         daily_port_rets.append(day_ret)
@@ -200,6 +205,46 @@ def run_portfolio_backtest() -> dict:
     }
 
 
+def _compute_market_shock(rets: pd.DataFrame, weights: dict[str, float]) -> float:
+    if BENCHMARK_TICKER not in rets.columns:
+        return sum(weights.values()) * -0.10
+    b_ret = rets[BENCHMARK_TICKER].dropna()
+    b_var = float(b_ret.var()) or 1e-6
+    mkt_shock = 0.0
+    for t, w in weights.items():
+        if w <= 0 or t not in rets.columns:
+            continue
+        aligned = pd.concat([rets[t], b_ret], axis=1).dropna()
+        beta = float(aligned.iloc[:, 0].cov(aligned.iloc[:, 1]) / b_var) if len(aligned) > 30 else 1.0
+        beta = max(0.3, min(2.0, beta))
+        mkt_shock += w * (-0.10 * beta)
+    return mkt_shock
+
+
+def _compute_historical_replay(piv: pd.DataFrame, weights: dict[str, float]) -> dict:
+    default = {"start": "N/A", "end": "N/A", "nifty_return": 0.0, "portfolio_return": 0.0}
+    if BENCHMARK_TICKER not in piv.columns or len(piv) <= 25:
+        return default
+    roll_20 = piv[BENCHMARK_TICKER].pct_change(20).dropna()
+    if roll_20.empty:
+        return default
+    end_dt = roll_20.idxmin()
+    end_pos = piv.index.get_loc(end_dt)
+    start_dt = piv.index[max(0, end_pos - 20)]
+    nifty_ret = float(piv.loc[end_dt, BENCHMARK_TICKER] / piv.loc[start_dt, BENCHMARK_TICKER] - 1.0)
+    port_ret = sum(
+        w * float(piv.loc[end_dt, t] / piv.loc[start_dt, t] - 1.0)
+        for t, w in weights.items()
+        if w > 0 and t in piv.columns
+    )
+    return {
+        "start": start_dt.strftime("%Y-%m-%d"),
+        "end": end_dt.strftime("%Y-%m-%d"),
+        "nifty_return": round(nifty_ret, 4),
+        "portfolio_return": round(port_ret, 4),
+    }
+
+
 def run_stress_tests(weights: dict[str, float]) -> dict:
     """Run market -10%, sector -15%, and real historical worst-20d replay."""
     panel = load_price_panel()
@@ -209,49 +254,14 @@ def run_stress_tests(weights: dict[str, float]) -> dict:
     piv = panel.pivot_table(index="date", columns="ticker", values="close").sort_index().ffill()
     rets = piv.pct_change().dropna(how="all")
 
-    # 1. Market down 10% (beta-adjusted)
-    mkt_shock = 0.0
-    if BENCHMARK_TICKER in rets.columns:
-        b_ret = rets[BENCHMARK_TICKER].dropna()
-        b_var = float(b_ret.var()) or 1e-6
-        for t, w in weights.items():
-            if w <= 0 or t not in rets.columns:
-                continue
-            aligned = pd.concat([rets[t], b_ret], axis=1).dropna()
-            beta = float(aligned.iloc[:, 0].cov(aligned.iloc[:, 1]) / b_var) if len(aligned) > 30 else 1.0
-            beta = max(0.3, min(2.0, beta))
-            mkt_shock += w * (-0.10 * beta)
-    else:
-        mkt_shock = sum(weights.values()) * -0.10
-
-    # 2. Sector down 15%
+    mkt_shock = _compute_market_shock(rets, weights)
     sector_impacts: dict[str, float] = {}
     for t, w in weights.items():
         sec = UNIVERSE[t]["sector"]
         sector_impacts[sec] = round(sector_impacts.get(sec, 0.0) + w * -0.15, 4)
 
     worst_sec = min(sector_impacts.items(), key=lambda kv: kv[1]) if sector_impacts else ("None", 0.0)
-
-    # 3. Historical worst 20-day Nifty window replay
-    hist_replay = {"start": "N/A", "end": "N/A", "nifty_return": 0.0, "portfolio_return": 0.0}
-    if BENCHMARK_TICKER in piv.columns and len(piv) > 25:
-        roll_20 = piv[BENCHMARK_TICKER].pct_change(20).dropna()
-        if not roll_20.empty:
-            end_dt = roll_20.idxmin()
-            end_pos = piv.index.get_loc(end_dt)
-            start_dt = piv.index[max(0, end_pos - 20)]
-            nifty_ret = float(piv.loc[end_dt, BENCHMARK_TICKER] / piv.loc[start_dt, BENCHMARK_TICKER] - 1.0)
-            port_ret = 0.0
-            for t, w in weights.items():
-                if w > 0 and t in piv.columns:
-                    r_t = float(piv.loc[end_dt, t] / piv.loc[start_dt, t] - 1.0)
-                    port_ret += w * r_t
-            hist_replay = {
-                "start": start_dt.strftime("%Y-%m-%d"),
-                "end": end_dt.strftime("%Y-%m-%d"),
-                "nifty_return": round(nifty_ret, 4),
-                "portfolio_return": round(port_ret, 4),
-            }
+    hist_replay = _compute_historical_replay(piv, weights)
 
     return {
         "market_down_10": round(mkt_shock, 4),
