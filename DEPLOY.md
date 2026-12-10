@@ -1,4 +1,4 @@
-# Deployment Guide
+# SignalDesk Deployment Guide
 
 ## Option 1: Render (One Public URL)
 1. Push this repository (including `data/snapshot/research.db` and `render.yaml`) to GitHub.

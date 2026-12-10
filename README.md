@@ -1,6 +1,6 @@
-# Promptwaves NSE Research Desk
+# SignalDesk
 
-An autonomous, sourced, and manipulation-resistant multi-agent AI research desk for liquid Indian (NSE) Nifty 50 stocks, designed for first-time retail investors.
+An autonomous, sourced, and manipulation-resistant multi-agent AI research desk for liquid Indian (NSE) Nifty 50 stocks, designed for first-time retail investors. SignalDesk was built for the promptwaves hackathon by jsmyn.labs.
 
 > **Disclosure on Live Market Data & AI Assistance**: The hackathon organisers confirmed that live public market data may be used. This repository was built with assistance from an AI coding assistant. All market prices, corporate filings, news, and macro releases are fetched strictly from real public sources — zero synthetic, mock, or placeholder data is used anywhere.
 
