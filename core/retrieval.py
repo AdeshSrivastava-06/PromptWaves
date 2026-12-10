@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from functools import lru_cache
 
 import chromadb
-from sentence_transformers import SentenceTransformer
+from fastembed import TextEmbedding
 
 from core.config import CHROMA_DIR, EMBEDDING_MODEL
 from core.db import get_conn
@@ -23,8 +23,8 @@ def _iso_to_ts(iso_str: str) -> int:
 
 
 @lru_cache(maxsize=1)
-def get_embedder() -> SentenceTransformer:
-    return SentenceTransformer(EMBEDDING_MODEL)
+def get_embedder() -> TextEmbedding:
+    return TextEmbedding(model_name=EMBEDDING_MODEL, threads=1)
 
 
 @lru_cache(maxsize=1)
@@ -124,7 +124,7 @@ def index_documents(ticker: str | None = None, batch_size: int = 64) -> int:
         b_ids = pending_ids[i : i + batch_size]
         b_texts = pending_texts[i : i + batch_size]
         b_metas = pending_metas[i : i + batch_size]
-        embs = embedder.encode(b_texts, normalize_embeddings=True).tolist()
+        embs = [vec.tolist() for vec in embedder.embed(b_texts)]
         col.upsert(ids=b_ids, embeddings=embs, documents=b_texts, metadatas=b_metas)
 
     return len(pending_ids)
@@ -196,7 +196,7 @@ def retrieve_passages(
         return anchor_passages[:top_k]
 
     embedder = get_embedder()
-    q_emb = embedder.encode([query], normalize_embeddings=True).tolist()
+    q_emb = [vec.tolist() for vec in embedder.embed([query])]
 
     target_tickers = [ticker, "MACRO", "MARKET"] if include_macro else [ticker]
     where_clauses: list[dict] = [{"ticker": {"$in": target_tickers}}]

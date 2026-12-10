@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import gc
+
 import numpy as np
 import pandas as pd
 from sklearn.linear_model import LogisticRegression
@@ -178,7 +180,7 @@ def predict_base_probability(ticker: str, as_of_date: str | None = None, horizon
     alpha = bt.get("alpha", 0.75)
     p_cal = float(np.clip(0.5 + alpha * (p_raw - 0.5), 0.10, 0.90))
 
-    return {
+    out = {
         "base_prob": round(p_cal, 4),
         "raw_prob": round(p_raw, 4),
         "alpha": alpha,
@@ -188,3 +190,6 @@ def predict_base_probability(ticker: str, as_of_date: str | None = None, horizon
         "latest_close": round(float(target_latest["s_close"]), 2),
         "features": {c: round(float(target_latest[c]), 4) for c in FEATURE_COLS},
     }
+    del panel, train_df, target_latest, scaler, clf, bt
+    gc.collect()
+    return out
