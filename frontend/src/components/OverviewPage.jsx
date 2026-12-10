@@ -54,7 +54,7 @@ export default function OverviewPage({ onSelectTicker }) {
             4-week outperformance probabilities vs Nifty 50 (^NSEI), backed by verified sources and bounded Judge adjustments.
           </p>
         </div>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <div className="page-header-actions" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           <button type="button" className="btn btn-secondary" onClick={load} disabled={loading || !!batchProgress}>
             Reload Table
           </button>

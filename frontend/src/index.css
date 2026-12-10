@@ -25,6 +25,7 @@ html,
 body {
   margin: 0;
   padding: 0;
+  overflow-x: clip;
   background: var(--bg);
   color: var(--ink);
   font-family: var(--sans);
@@ -69,7 +70,8 @@ a:hover {
 .brand {
   display: flex;
   align-items: baseline;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 4px 12px;
   padding: 12px 0;
 }
 
@@ -101,6 +103,7 @@ a:hover {
   font-family: var(--sans);
   font-size: 13px;
   font-weight: 500;
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -154,6 +157,7 @@ a:hover {
 }
 
 .kpi-card {
+  min-width: 0;
   background: var(--surface);
   border: 1px solid var(--border);
   border-top: 2px solid var(--ink);
@@ -182,17 +186,25 @@ a:hover {
 }
 
 .panel {
+  min-width: 0;
+  overflow-wrap: break-word;
   background: var(--surface);
   border: 1px solid var(--border);
   padding: 16px;
   margin-bottom: 16px;
 }
 
+.panel a,
+.quote-box a {
+  overflow-wrap: anywhere;
+}
+
 .panel-header {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 10px 12px;
   margin-bottom: 12px;
   padding-bottom: 8px;
   border-bottom: 1px solid var(--border);
@@ -218,6 +230,11 @@ a:hover {
   gap: 14px;
 }
 
+.two-col > *,
+.three-col > * {
+  min-width: 0;
+}
+
 @media (max-width: 900px) {
   .two-col,
   .three-col {
@@ -228,6 +245,80 @@ a:hover {
   }
   .topbar {
     padding: 0 14px;
+  }
+}
+
+@media (max-width: 640px) {
+  .topbar {
+    padding: 0 12px;
+    gap: 4px;
+  }
+  .brand {
+    padding: 10px 0 4px;
+  }
+  .nav {
+    width: 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    gap: 2px;
+  }
+  .nav-btn {
+    flex: 0 0 auto;
+    padding: 10px 10px 9px;
+    font-size: 12.5px;
+  }
+  .main {
+    padding: 12px 12px 24px;
+  }
+  .page-header {
+    gap: 10px;
+    padding-bottom: 12px;
+    margin-bottom: 14px;
+  }
+  .page-header > div {
+    max-width: 100%;
+  }
+  .page-header-actions {
+    width: 100%;
+  }
+  .page-header-actions .select {
+    width: 100% !important;
+  }
+  .page-header-actions .btn {
+    flex: 1 1 auto;
+  }
+  .page-title {
+    font-size: 17px;
+  }
+  .kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin-bottom: 14px;
+  }
+  .kpi-card {
+    padding: 10px 12px;
+  }
+  .kpi-value {
+    font-size: 17px;
+  }
+  .panel {
+    padding: 12px;
+    margin-bottom: 12px;
+  }
+  .input,
+  .select,
+  .textarea {
+    font-size: 16px;
+  }
+  th,
+  td {
+    padding: 6px 8px;
+    font-size: 12.5px;
+  }
+  .footer {
+    padding: 12px;
+    font-size: 11.5px;
   }
 }
 
@@ -281,7 +372,9 @@ a:hover {
 
 .table-wrap {
   width: 100%;
+  max-width: 100%;
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 table {

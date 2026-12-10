@@ -36,10 +36,10 @@ export default function QuarantinePage() {
             Items blocked by prompt-injection, manipulation-rule, shock-corroboration, or LLM classifier layers. Excluded from retrieval and debate.
           </p>
         </div>
-        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+        <div className="page-header-actions" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
           <select
             className="select"
-            style={{ width: 200 }}
+            style={{ width: 200, maxWidth: "100%" }}
             aria-label="Filter quarantine log by detection layer"
             value={filterLayer}
             onChange={(e) => setFilterLayer(e.target.value)}

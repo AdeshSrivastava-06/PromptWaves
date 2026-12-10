@@ -185,6 +185,16 @@ export default function CompanyPage({ selectedTicker, onChangeTicker }) {
   const stances = debate.stances || {};
   const citStats = debate.citation_stats || {};
   const claims = forecast?.cited_claims || [];
+  const statValues = Object.values(citStats);
+  const totalProposed = statValues.length > 0
+    ? statValues.reduce((acc, s) => acc + (s?.total || 0), 0)
+    : claims.length;
+  const totalPassed = statValues.length > 0
+    ? statValues.reduce((acc, s) => acc + (s?.passed || 0), 0)
+    : claims.length;
+  const totalDropped = statValues.length > 0
+    ? statValues.reduce((acc, s) => acc + (s?.dropped || 0), 0)
+    : Math.max(0, totalProposed - totalPassed);
   const firstPrice = prices[0];
   const lastPrice = prices[prices.length - 1];
   const priceChartLabel =
@@ -203,12 +213,12 @@ export default function CompanyPage({ selectedTicker, onChangeTicker }) {
             Sector: {meta.sector} | Multi-agent Bull, Bear, Risk debate and bounded Judge synthesis.
           </p>
         </div>
-        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+        <div className="page-header-actions" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
           <select
             id="company-selector"
             aria-label="Select company"
             className="select"
-            style={{ width: 250 }}
+            style={{ width: 250, maxWidth: "100%" }}
             value={selectedTicker}
             onChange={(e) => onChangeTicker(e.target.value)}
           >
@@ -269,9 +279,15 @@ export default function CompanyPage({ selectedTicker, onChangeTicker }) {
             <div className="kpi-card">
               <div className="kpi-label">Citation Pass Rate</div>
               <div className="kpi-value">
-                {((debate.overall_citation_pass_rate ?? 1) * 100).toFixed(0)}%
+                {totalProposed > 0
+                  ? `${((debate.overall_citation_pass_rate ?? (totalPassed / totalProposed)) * 100).toFixed(0)}%`
+                  : "--"}
               </div>
-              <div className="kpi-note">{claims.length} verified claims</div>
+              <div className="kpi-note">
+                {totalProposed > 0
+                  ? `Verified claims: ${totalPassed} of ${totalProposed} proposed (${totalDropped} dropped)`
+                  : "No verifiable claims (no usable evidence)"}
+              </div>
             </div>
           </div>
 
